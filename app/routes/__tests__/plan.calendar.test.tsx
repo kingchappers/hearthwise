@@ -8,9 +8,9 @@ import type { TimelineInputs } from '../../../src/shared/timeline';
 import { expectNoViolations, expectSoundHeadings } from '~/test-utils/accessibility';
 import { ALEX, MEMBERS, SAM, TODAY, busy, event, makeActions } from '~/components/calendar/__tests__/fixtures';
 
-const state = vi.hoisted(() => ({ sources: undefined as unknown, actions: undefined as unknown, online: true }));
+const state = vi.hoisted(() => ({ sources: undefined as unknown, actions: undefined as unknown, online: true, anchors: [] as (string | undefined)[] }));
 vi.mock('~/components/layout/DefaultLayout', () => ({ DefaultLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('~/lib/calendar', () => ({ useTimelineSources: () => state.sources }));
+vi.mock('~/lib/calendar', () => ({ useTimelineSources: (day?: string) => { state.anchors.push(day); return state.sources; } }));
 vi.mock('~/hooks/useCalendarActions', () => ({ useCalendarActions: () => state.actions }));
 vi.mock('~/hooks/useFeedActions', () => ({ useFeedActions: () => ({ add: vi.fn(), replace: vi.fn(), edit: vi.fn(), refresh: vi.fn(), remove: vi.fn() }) }));
 vi.mock('~/lib/useOnline', () => ({ useOnline: () => state.online }));
@@ -18,10 +18,11 @@ vi.mock('~/components/shared/LetThemKnow', () => ({ LetThemKnow: () => <label><i
 
 import CalendarPage, { meta } from '../plan.calendar';
 
-interface Over { imported?: { status: string; feeds?: FeedView[]; covers?: boolean }; status?: string; events?: EventOrBusy[]; unsavedIds?: string[]; refetch?: () => void; timezone?: string }
-function sourcesOf({ imported = { status: 'ready' }, status = 'ready', events = [], unsavedIds = [], refetch = vi.fn(), timezone = 'Europe/London' }: Over = {}) {
+interface Over { complete?: boolean; imported?: { status: string; feeds?: FeedView[]; covers?: boolean }; status?: string; events?: EventOrBusy[]; unsavedIds?: string[]; refetch?: () => void; timezone?: string }
+function sourcesOf({ complete = true, imported = { status: 'ready' }, status = 'ready', events = [], unsavedIds = [], refetch = vi.fn(), timezone = 'Europe/London' }: Over = {}) {
   return {
     status,
+    complete,
     calendar: { status, events, me: SAM, members: MEMBERS, timezone, today: TODAY, unsaved: unsavedIds.length, unsavedIds: new Set(unsavedIds), refetch },
     imported: { status: imported.status, feeds: imported.feeds ?? [], covers: () => imported.covers ?? true },
     inputsFor: (): TimelineInputs => ({ events, tasks: [], members: MEMBERS }),
@@ -33,6 +34,7 @@ const renderPage = () => render(<MantineProvider env="test"><MemoryRouter><Calen
 
 beforeEach(() => {
   state.online = true;
+  state.anchors = [];
   show();
   state.actions = makeActions();
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'Europe/London' } as never);
@@ -70,6 +72,39 @@ describe('the Calendar page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Week' }));
     expect(screen.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(7);
+  });
+
+  it('opens the weekends: four weekends, the switch pressed, and the sources read for today', async () => {
+    show({ events: [event({ title: 'Dentist', startOn: '2026-11-21' })] });
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Next day' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Weekends' }));
+    expect(screen.getByRole('button', { name: 'Weekends' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent)).toEqual([
+      '21 and 22 November', '28 and 29 November', '5 and 6 December', '12 and 13 December',
+    ]);
+    expect(screen.getByRole('button', { name: /Dentist/ })).toBeInTheDocument();
+    expect(state.anchors.at(-1)).toBeUndefined();
+  });
+
+  it('keeps the day that was on screen while the weekends show, and goes back to it', async () => {
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Next day' }));
+    expect(state.anchors.at(-1)).toBe('2026-11-17');
+    await userEvent.click(screen.getByRole('button', { name: 'Weekends' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Day' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Tue 17 Nov' })).toBeInTheDocument();
+    expect(state.anchors.at(-1)).toBe('2026-11-17');
+  });
+
+  it('says some items may be missing in the weekends when a read has not finished, and not the day\'s own unsaved line', async () => {
+    show({ complete: false, imported: { status: 'error', covers: false } });
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Weekends' }));
+    expect(screen.getByText('Some items may not be showing yet')).toBeInTheDocument();
+    expect(screen.queryByText('Not saved for offline yet')).not.toBeInTheDocument();
   });
 
   it('moves to another day and back, and a day chosen in the week view opens in the day view', async () => {
