@@ -107,6 +107,9 @@ export interface TimelineSources {
   imported: ImportedState;
   // What the timeline reads for a day: the events, the tasks, the dinner planned for it and the projects planned for it.
   inputsFor: (day: string) => TimelineInputs;
+  // Whether every read behind a day has finished: tasks, plan, projects and imported items. A read that is loading, could not be read or is
+  // paused offline is not finished, and a day built from it may be missing items.
+  complete: boolean;
 }
 
 // The calendar's events with the tasks and the plan, which each keep their own cache and poll. A task list or plan that has not
@@ -122,6 +125,7 @@ export function useTimelineSources(day?: string): TimelineSources {
     status: calendar.status,
     calendar,
     imported,
+    complete: [tasks.status, plan.status, projects.status, imported.status].every(status => status === 'ready'),
     inputsFor: forDay => {
       const planned = plan.days.find(candidate => candidate.day === forDay);
       const title = planned ? displayTitle(planned, plan.recipes) : undefined;

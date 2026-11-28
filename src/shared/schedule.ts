@@ -48,7 +48,16 @@ export function weekStart(day: string): string {
   return addDays(day, -mondayIndex(dayNumber(day)));
 }
 
-const daysInMonth = (year: number, month: number): number => new Date(Date.UTC(year, month, 0)).getUTCDate();
+// The next `count` weekends, each as its Saturday and Sunday. This week's weekend comes first, so on a Sunday its Saturday has gone.
+export function nextWeekends(today: string, count: number): { saturday: string; sunday: string }[] {
+  const firstSaturday = addDays(weekStart(today), 5);
+  return Array.from({ length: Math.max(count, 0) }, (_, index) => {
+    const saturday = addDays(firstSaturday, index * 7);
+    return { saturday, sunday: addDays(saturday, 1) };
+  });
+}
+
+const daysInMonth =(year: number, month: number): number => new Date(Date.UTC(year, month, 0)).getUTCDate();
 
 export function occursOn(rule: FixedRepeat, day: string): boolean {
   if (day < rule.startOn) return false;

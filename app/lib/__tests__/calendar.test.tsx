@@ -191,3 +191,73 @@ describe('useTimelineSources', () => {
     expect(result.current.inputsFor('2026-11-16').events).toHaveLength(1);
   });
 });
+
+describe('useTimelineSources: complete', () => {
+  let client: QueryClient;
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const PROJECTS = { projects: [], deleted: [], serverTime: NOW };
+  const IMPORTED_EMPTY: ImportedData = { occurrences: [], feeds: [], serverTime: NOW };
+  const serve = (over: { projects?: () => Promise<unknown>; imported?: () => Promise<unknown> } = {}) =>
+    request.mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/hh/projects')) return (over.projects ?? (async () => PROJECTS))();
+      if (path.includes('/imported')) return (over.imported ?? (async () => IMPORTED_EMPTY))();
+      return served([event('a')]);
+    });
+  const pending = () => new Promise<never>(() => undefined);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    tasks.value = { ...tasks.value, status: 'ready', tasks: [] };
+    plan.value = { ...plan.value, status: 'ready', days: [] };
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('is true once the tasks, the plan, the projects and the imported items have all loaded', async () => {
+    serve();
+    const { result } = renderHook(() => useTimelineSources(), { wrapper });
+    await waitFor(() => expect(result.current.complete).toBe(true));
+  });
+
+  it('is false while the projects are still loading, and the events are still given', async () => {
+    serve({ projects: pending });
+    const { result } = renderHook(() => useTimelineSources(), { wrapper });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.complete).toBe(false);
+    expect(result.current.inputsFor('2026-11-16').events.map(item => item.id)).toEqual(['a']);
+  });
+
+  it('is false while the imported items are loading, as when the phone is offline and they were never saved', async () => {
+    serve({ imported: pending });
+    const { result } = renderHook(() => useTimelineSources(), { wrapper });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.complete).toBe(false);
+  });
+
+  it('is false when the imported items could not be read', async () => {
+    serve({ imported: async () => { throw new Error('down'); } });
+    const { result } = renderHook(() => useTimelineSources(), { wrapper });
+    await waitFor(() => expect(result.current.imported.status).toBe('error'));
+    expect(result.current.complete).toBe(false);
+  });
+
+  it('is false while the tasks or the plan have not loaded, or could not be read', async () => {
+    serve();
+    for (const status of ['loading', 'error']) {
+      tasks.value = { ...tasks.value, status };
+      const first = renderHook(() => useTimelineSources(), { wrapper });
+      await waitFor(() => expect(first.result.current.imported.status).toBe('ready'));
+      expect(first.result.current.complete).toBe(false);
+      first.unmount();
+      tasks.value = { ...tasks.value, status: 'ready' };
+      plan.value = { ...plan.value, status };
+      const second = renderHook(() => useTimelineSources(), { wrapper });
+      await waitFor(() => expect(second.result.current.imported.status).toBe('ready'));
+      expect(second.result.current.complete).toBe(false);
+      second.unmount();
+      plan.value = { ...plan.value, status: 'ready' };
+    }
+  });
+});
