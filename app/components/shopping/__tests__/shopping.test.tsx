@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
+import { MemoryRouter } from 'react-router';
+import { helpLink } from '~/lib/guideContent';
 import type { ShoppingItem } from '../../../../src/shopping/types';
 import { AddItem } from '../AddItem';
 import { ClearTicked } from '../ClearTicked';
@@ -9,7 +11,7 @@ import { ItemRow } from '../ItemRow';
 import { ShoppingList } from '../ShoppingList';
 
 const item = (over: Partial<ShoppingItem> = {}): ShoppingItem => ({ id: `i-${Math.random()}`, text: 'Milk', ticked: false, fieldTimes: { text: 1 }, updatedAt: 1, ...over });
-const renderIn = (ui: React.ReactNode) => render(<MantineProvider env="test">{ui}</MantineProvider>);
+const renderIn = (ui: React.ReactNode) => render(<MantineProvider env="test"><MemoryRouter>{ui}</MemoryRouter></MantineProvider>);
 const noSmallButtons = () => { for (const button of screen.getAllByRole('button')) expect(button.getAttribute('data-size')).not.toBe('xs'); };
 
 describe('AddItem', () => {
@@ -99,6 +101,14 @@ describe('ShoppingList', () => {
     renderIn(<ShoppingList items={[]} {...handlers} />);
     expect(screen.getByText('Nothing here yet.')).toBeInTheDocument();
     expect(screen.getByText('The household shopping list will be here.')).toBeInTheDocument();
+  });
+
+  it('links an empty list to its section of Help, and a list with items has no such link', () => {
+    const view = renderIn(<ShoppingList items={[]} {...handlers} />);
+    expect(screen.getByRole('link', { name: 'How this works' })).toHaveAttribute('href', helpLink('shopping'));
+    view.unmount();
+    renderIn(<ShoppingList items={[item()]} {...handlers} />);
+    expect(screen.queryByRole('link', { name: 'How this works' })).toBeNull();
   });
 
   it('never says overdue, missed or streak', () => {

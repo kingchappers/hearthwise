@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { helpLink } from '~/lib/guideContent';
 import type { MoneyEntry } from '../../../src/money/types';
 import { computeTotal, settledIds } from '../../../src/shared/ledger';
 import { expectNoViolations, expectSoundHeadings } from '~/test-utils/accessibility';
@@ -46,6 +47,7 @@ describe('the Money page', () => {
     expect(screen.getByText('All square')).toBeInTheDocument();
     expect(screen.getByText('No money entries yet. Add one when you share a cost or lend money.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'How this works' })).toHaveAttribute('href', helpLink('money'));
   });
 
   it('shows a loading indicator, and a retry when the ledger cannot be loaded', async () => {

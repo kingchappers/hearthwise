@@ -25,7 +25,7 @@ import Join from '../join';
 
 function Probe() {
   const location = useLocation();
-  return <p data-testid="where">{`${location.pathname}${location.hash}`}</p>;
+  return <><p data-testid="where">{`${location.pathname}${location.hash}`}</p><p data-testid="state">{JSON.stringify(location.state)}</p></>;
 }
 
 function renderJoin(entry = `/join#${TOKEN}`) {
@@ -84,12 +84,13 @@ describe('Join in Auth0 mode', () => {
     expect(accept).toHaveBeenCalledWith({ token: TOKEN, displayName: 'Bea' });
   });
 
-  it('joins when signed in, clears the token and goes to Today', async () => {
+  it('joins when signed in, clears the token and opens the welcome guide', async () => {
     auth.isAuthenticated = true;
     const user = userEvent.setup();
     renderJoin();
     await user.click(await screen.findByRole('button', { name: 'Join household' }));
-    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/guide$/));
+    expect(screen.getByTestId('state')).toHaveTextContent('{"due":"joined"}');
     expect(window.localStorage.getItem('hearthwise-invite')).toBeNull();
   });
 
@@ -112,7 +113,8 @@ describe('Join in Auth0 mode', () => {
     expect(await screen.findByText("Move to the other person's household? Your current household is empty and will be removed. If you stay, this invite is thrown away.")).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Move to their household' }));
     expect(accept).toHaveBeenLastCalledWith({ token: TOKEN, displayName: 'Bea', confirmMove: true });
-    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/guide$/));
+    expect(screen.getByTestId('state')).toHaveTextContent('{"due":"joined"}');
   });
 
   it('explains a household with things in it, and does not offer to move', async () => {
@@ -158,7 +160,7 @@ describe('Join in local mode', () => {
     expect(auth.login).toHaveBeenCalledTimes(1);
   });
 
-  it('signs up with the token, clears it and goes to Today', async () => {
+  it('signs up with the token, clears it and opens the welcome guide', async () => {
     const user = userEvent.setup();
     renderJoin();
     await user.type(screen.getByLabelText('Email'), 'bea@example.com');
@@ -166,7 +168,8 @@ describe('Join in local mode', () => {
     await user.type(screen.getByLabelText('Password'), 'a long enough password');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
     expect(signup).toHaveBeenCalledWith({ token: TOKEN, email: 'bea@example.com', password: 'a long enough password', displayName: 'Bea' });
-    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/guide$/));
+    expect(screen.getByTestId('state')).toHaveTextContent('{"due":"joined"}');
     expect(window.localStorage.getItem('hearthwise-invite')).toBeNull();
   });
 

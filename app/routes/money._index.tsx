@@ -16,6 +16,7 @@ import { sectionsFor, useMoney } from '~/lib/money';
 import { hiddenText } from '~/lib/moneyText';
 import { pageTitle } from '~/lib/pageTitle';
 import type { Route } from './+types/money._index';
+import { HowThisWorks } from '~/components/guide/HowThisWorks';
 
 export const meta: Route.MetaFunction = () => [{ title: pageTitle('Money') }];
 
@@ -48,7 +49,12 @@ function MoneyContent() {
       {!money.canWrite && <Alert color="honey" role="note">Adding or agreeing needs the two people this ledger is between.</Alert>}
       <TotalCard total={money.total} people={money.people} unsaved={money.unsaved} waiting={sections.waitingForMe.length + sections.waitingForOther.length} />
       <LetThemKnow />
-      {live.length === 0 && <Text>No money entries yet. Add one when you share a cost or lend money.</Text>}
+      {live.length === 0 && (
+        <Stack gap="xs" align="flex-start">
+          <Text>No money entries yet. Add one when you share a cost or lend money.</Text>
+          <HowThisWorks area="money" />
+        </Stack>
+      )}
 
       <WaitingList title="Waiting for you" mode="forMe" entries={sections.waitingForMe} canWrite={money.canWrite} actions={actions} onEdit={setEditing} {...list} />
       <WaitingList title={`Waiting for ${money.people.otherName}`} mode="forOther" entries={sections.waitingForOther} canWrite={money.canWrite} actions={actions} onEdit={setEditing} {...list} />

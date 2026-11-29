@@ -3,6 +3,7 @@ import type { ShoppingItem } from '../../../src/shopping/types';
 import { sortItems } from '~/lib/items';
 import { ItemRow } from './ItemRow';
 import type { ItemRowProps } from './ItemRow';
+import { HowThisWorks } from '~/components/guide/HowThisWorks';
 
 export interface ShoppingListProps {
   items: ShoppingItem[];
@@ -18,6 +19,7 @@ export function ShoppingList({ items, onTick, onDelete, onEdit }: ShoppingListPr
       <Stack>
         <Text>Nothing here yet.</Text>
         <Text size="sm">The household shopping list will be here.</Text>
+        <HowThisWorks area="shopping" />
       </Stack>
     );
   }

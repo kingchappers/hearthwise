@@ -4,6 +4,7 @@ import { groupTasks } from '~/lib/tasks';
 import type { Group } from '~/lib/tasks';
 import type { NamedMember } from '~/lib/taskText';
 import { TaskRow } from './TaskRow';
+import { HowThisWorks } from '~/components/guide/HowThisWorks';
 
 const GROUPS: { group: Group; title: string }[] = [
   { group: 'today', title: 'Today' },
@@ -31,6 +32,7 @@ export function TaskList({ tasks, today, roster, viewerId, onComplete, askedOf, 
       <Stack>
         <Text>Nothing here yet.</Text>
         <Text size="sm">Chores and to-dos you add will show up here.</Text>
+        <HowThisWorks area="tasks" />
       </Stack>
     );
   }

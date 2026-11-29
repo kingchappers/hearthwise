@@ -94,6 +94,14 @@ Run these on two real phones, one for each person, with phase 5 in place. Design
 - [ ] "Because...": take a project step with "Take it, and say why" and check the other person sees "Because: ..." under it, and that it goes when the step is given back or done; ask the other person to check a waiting money entry with "Say why" and check they see it on the entry, and that no push or log carries the words.
 - [ ] The month-later check (the success measure): after a month, each person opens the plan instead of asking the other what is next, and neither starts a step the other has. Ask both people. If not, note what is missing.
 
+## Guides (Help and the welcome guide)
+
+Run these on a real phone, with the in-app guides in place. Design: `docs/designs/in-app-guides.md`.
+
+- [ ] Create a household and see the welcome guide with the "Add the other person" step. Join by invite on a second phone and see it without that step. Reload `/` and confirm the guide does not return.
+- [ ] The header with the Help control at 360px wide and the largest text size: the mark and the controls do not overlap or clip. If they do, widen the wordmark rule in `app/app.css`.
+- [ ] Open Help with no signal. Then follow the installing text on a real iPhone (Add to Home Screen) and an Android phone, and the notification text on an iPhone after it is on the Home Screen.
+
 ## Reading and touch
 
 - [ ] Every screen at the largest text size and with reduce motion on (Settings): nothing is cut off, no two controls overlap, and every button is easy to hit with a thumb.

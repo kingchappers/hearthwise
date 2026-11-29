@@ -11,6 +11,7 @@ const create = vi.hoisted(() => vi.fn().mockResolvedValue({ householdId: 'h' }))
 vi.mock('~/lib/household', () => ({ useCreateHousehold: () => ({ mutateAsync: create, isPending: false }) }));
 
 import { expectNoViolations, expectSoundHeadings } from '~/test-utils/accessibility';
+import { clearGuideAfterCreate, guideAfterCreateExpected } from '~/lib/guideHandoff';
 import Welcome, { meta } from '../welcome';
 
 function renderWelcome() {
@@ -19,6 +20,7 @@ function renderWelcome() {
 
 beforeEach(() => {
   create.mockClear();
+  clearGuideAfterCreate();
   auth.user = { name: 'Ann Auth' };
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'Europe/London' } as Intl.ResolvedDateTimeFormatOptions);
 });
@@ -59,6 +61,29 @@ describe('Welcome', () => {
     await user.type(screen.getByLabelText('Household name'), 'Our place');
     await user.click(screen.getByRole('button', { name: 'Create household' }));
     expect(create).toHaveBeenCalledWith({ name: 'Our place', displayName: 'Ann Auth', timezone: 'Europe/London' });
+  });
+
+  it('expects the welcome guide before it creates, and stops expecting it when the create fails', async () => {
+    let expectedDuringCreate: boolean | undefined;
+    create.mockImplementationOnce(async () => {
+      expectedDuringCreate = guideAfterCreateExpected();
+      throw new Error('no');
+    });
+    const user = userEvent.setup();
+    renderWelcome();
+    await user.type(screen.getByLabelText('Household name'), 'Our place');
+    await user.click(screen.getByRole('button', { name: 'Create household' }));
+    expect(expectedDuringCreate).toBe(true);
+    await screen.findByRole('alert');
+    expect(guideAfterCreateExpected()).toBe(false);
+  });
+
+  it('leaves the flag set after a create that works, for the gate to read', async () => {
+    const user = userEvent.setup();
+    renderWelcome();
+    await user.type(screen.getByLabelText('Household name'), 'Our place');
+    await user.click(screen.getByRole('button', { name: 'Create household' }));
+    expect(guideAfterCreateExpected()).toBe(true);
   });
 
   it('does not submit without a household name', async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextThing } from '../NextThing';
+import { helpLink } from '~/lib/guideContent';
 import { TaskList } from '../TaskList';
 import { MEMBERS, ME, THEM, TODAY, WORDS_WE_NEVER_USE, renderIn, task } from './fixtures';
 
@@ -55,6 +56,16 @@ describe('TaskList', () => {
     renderList([]);
     expect(screen.getByText('Nothing here yet.')).toBeInTheDocument();
     expect(screen.getByText('Chores and to-dos you add will show up here.')).toBeInTheDocument();
+  });
+
+  it('links an empty list to its section of Help', () => {
+    renderList([]);
+    expect(screen.getByRole('link', { name: 'How this works' })).toHaveAttribute('href', helpLink('tasks'));
+  });
+
+  it('has no Help link when there are tasks', () => {
+    renderList([task()]);
+    expect(screen.queryByRole('link', { name: 'How this works' })).toBeNull();
   });
 
   it('has no button smaller than the touch minimum', () => {

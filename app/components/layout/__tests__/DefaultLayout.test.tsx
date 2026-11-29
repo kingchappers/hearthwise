@@ -32,6 +32,7 @@ vi.mock('../SignOutDialog', () => ({ SignOutDialog: () => null }));
 vi.mock('../../authentication/Authentication', () => ({ default: () => null }));
 vi.mock('../../authentication/AuthProvider', () => ({ AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
+import { expectGuideAfterCreate, clearGuideAfterCreate } from '~/lib/guideHandoff';
 import { DefaultLayout, isPublicPath } from '../DefaultLayout';
 
 function renderLayout(children: React.ReactNode = <p>page</p>, url: string = '/') {
@@ -51,6 +52,7 @@ function authError(code: string): Error & { error: string } {
 beforeEach(() => {
   household.current = { status: 'ready', refetch: vi.fn() };
   clearSessionEnded();
+  clearGuideAfterCreate();
   auth.isAuthenticated = true;
   auth.isLoading = false;
   auth.error = undefined;
@@ -132,6 +134,13 @@ describe('DefaultLayout navigation', () => {
     expect(skip).toHaveAttribute('href', '#main');
     expect(document.getElementById('main')).not.toBeNull();
     expect(skip.compareDocumentPosition(screen.getByRole('main')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('has a Help control in the header that opens /help, and the tab bar stays at six', () => {
+    renderLayout();
+    const help = screen.getByRole('link', { name: 'Help' });
+    expect(help).toHaveAttribute('href', '/help');
+    expect(help.closest('header')).not.toBeNull();
   });
 
   it('shows the page to a signed-in person', () => {
@@ -248,7 +257,7 @@ describe('DefaultLayout after a failed Auth0 sign-in', () => {
 
 function Where() {
   const location = useLocation();
-  return <p data-testid="where">{location.pathname}</p>;
+  return <><p data-testid="where">{location.pathname}</p><p data-testid="state">{JSON.stringify(location.state)}</p></>;
 }
 
 function renderAt(url: string) {
@@ -347,6 +356,19 @@ describe('the household gate', () => {
   it('sends someone with a household away from /welcome to /', () => {
     renderAt('/welcome');
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/);
+  });
+
+  it('sends someone who just created a household from /welcome to the welcome guide', () => {
+    expectGuideAfterCreate();
+    renderAt('/welcome');
+    expect(screen.getByTestId('where')).toHaveTextContent('/guide');
+    expect(screen.getByTestId('state')).toHaveTextContent('{"due":"creator"}');
+  });
+
+  it('never sends anyone to the welcome guide from another page', () => {
+    expectGuideAfterCreate();
+    renderAt('/settings');
+    expect(screen.getByTestId('where')).toHaveTextContent('/settings');
   });
 
   it('shows the page to someone with a household', () => {

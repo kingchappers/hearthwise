@@ -1,6 +1,7 @@
 import { Badge, Group, Stack, Text } from '@mantine/core';
 import { Link } from 'react-router';
 import type { Recipe } from '../../../src/meals/types';
+import { HowThisWorks } from '~/components/guide/HowThisWorks';
 
 export interface RecipeListProps {
   recipes: Recipe[];
@@ -18,6 +19,7 @@ export function RecipeList({ recipes, filtered, hrefFor = recipe => `/recipes/${
         <Stack gap={4}>
           <Text>No recipes yet.</Text>
           <Text size="sm">Add the first one with New recipe.</Text>
+          <HowThisWorks area="recipes" />
         </Stack>
       );
   }
