@@ -61,6 +61,12 @@ describe('Settings', () => {
     expect(screen.getByRole('link', { name: 'See deleted things' })).toHaveAttribute('href', '/deleted');
   });
 
+  it('links to Help', () => {
+    renderSettings();
+    expect(screen.getByRole('heading', { level: 2, name: 'Help' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Help' })).toHaveAttribute('href', '/help');
+  });
+
   it('says how long you stay signed in, and signs out from a button', async () => {
     renderSettings();
     expect(screen.getByText(SESSION_LIFETIME_TEXT)).toBeInTheDocument();

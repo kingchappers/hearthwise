@@ -133,6 +133,14 @@ function SettingsContent() {
       </Card>
 
       <Card withBorder>
+        <Title order={2} size="h4" mb="sm">Help</Title>
+        <Stack gap="sm" align="flex-start">
+          <Text size="sm">What each part of the app is for, and how to use it well.</Text>
+          <Anchor component={Link} to="/help" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>Open Help</Anchor>
+        </Stack>
+      </Card>
+
+      <Card withBorder>
         <Title order={2} size="h4" mb="sm">Deleted</Title>
         <Stack gap="sm" align="flex-start">
           <Text size="sm">Deleted things stay for 30 days, and can be restored.</Text>

@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
-import { AppShell, Flex, Text, NavLink, Group, Loader, Paper } from '@mantine/core';
+import { ActionIcon, AppShell, Flex, Text, NavLink, Group, Loader, Paper } from '@mantine/core';
 import { useAuth } from '~/lib/auth';
 import Authentication from "../authentication/Authentication";
 import { AuthProvider } from "../authentication/AuthProvider";
 import { ColorSchemeToggle } from './ColorSchemeToggle';
 import { Logo, Mark } from './Logo';
-import { IconCalendar, IconHome, IconPigMoney, IconSettings, IconShoppingCart, IconToolsKitchen2 } from '@tabler/icons-react';
-import { Navigate, NavLink as RouterNavLink, useLocation } from 'react-router';
+import { IconCalendar, IconHelp, IconHome, IconPigMoney, IconSettings, IconShoppingCart, IconToolsKitchen2 } from '@tabler/icons-react';
+import { Link, Navigate, NavLink as RouterNavLink, useLocation } from 'react-router';
 import { SignedOutPanel } from './SignedOutPanel';
 import { LoadError } from './LoadError';
 import { PendingWritesBanner } from './PendingWritesBanner';
 import { SignOutDialog } from './SignOutDialog';
 import { UpdateNotice } from './UpdateNotice';
 import { RegisterMutations } from './RegisterMutations';
+import { guideAfterCreateExpected } from '~/lib/guideHandoff';
 import { useHousehold } from '~/lib/household';
 import { peekInviteToken } from '~/lib/inviteToken';
 import { useHouseholdRuntime } from '~/lib/householdRuntime';
@@ -142,7 +143,10 @@ function HouseholdGate({ children }: { children: React.ReactNode }) {
     if (pathname === '/welcome') return <>{children}</>;
     return <Navigate to={peekInviteToken() ? '/join' : '/welcome'} replace />;
   }
-  if (pathname === '/welcome') return <Navigate to="/" replace />;
+  if (pathname === '/welcome') {
+    // Someone who has just created the household is shown the welcome guide; anyone else on /welcome goes to Today.
+    return guideAfterCreateExpected() ? <Navigate to="/guide" replace state={{ due: 'creator' }} /> : <Navigate to="/" replace />;
+  }
   // Household writes are registered once there is a household to write to.
   return <><RegisterMutations /><PendingWritesBanner />{children}</>;
 }
@@ -207,6 +211,11 @@ function LayoutShell({ children }: { children: React.ReactNode }) {
           <Logo height={36} className="app-wordmark" />
           <span className="app-mark"><Mark size={36} alt="Hearthwise" /></span>
           <Group gap="xs" wrap="nowrap">
+            {isAuthenticated && (
+              <ActionIcon component={Link} to="/help" variant="subtle" size="lg" aria-label="Help">
+                <IconHelp size={20} />
+              </ActionIcon>
+            )}
             <ColorSchemeToggle />
             <Authentication />
           </Group>

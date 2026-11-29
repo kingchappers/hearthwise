@@ -133,8 +133,19 @@ html[data-text-size='largest'] .tab-label {
   display: none;
 }
 
-/* A phone header cannot hold the name and four controls at the larger text sizes. The lockup
-   is the one that goes, leaving the mark; every control stays. */
+/* A phone header cannot hold the name and its controls (Help, the colour toggle and the account) at the larger text sizes. The
+   lockup is the one that goes, leaving the mark; every control stays. Measured: at 360px nothing clips at any text size, and
+   at 320px the lockup is squeezed against Help, so below 21em it goes at every size. */
+@media (max-width: 21em) {
+  .app-wordmark {
+    display: none;
+  }
+
+  .app-mark {
+    display: inline-flex;
+  }
+}
+
 @media (max-width: 30em) {
   html[data-text-size='large'] .app-wordmark,
   html[data-text-size='largest'] .app-wordmark {

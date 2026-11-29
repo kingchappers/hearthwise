@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { helpLink } from '~/lib/guideContent';
 import { expectNoViolations, expectSoundHeadings } from '~/test-utils/accessibility';
 
 const state = vi.hoisted(() => ({
@@ -36,6 +37,7 @@ describe('the Projects page', () => {
     const { container } = renderList();
     expect(screen.getByText('No projects yet. Add one when you start a bigger job.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New project' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'How this works' })).toHaveAttribute('href', helpLink('projects'));
     expectSoundHeadings(container);
     await expectNoViolations(container);
   });

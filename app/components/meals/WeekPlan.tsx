@@ -4,6 +4,7 @@ import type { PlanDay, Recipe } from '../../../src/meals/types';
 import { weekStart } from '../../../src/shared/schedule';
 import { weekDays } from '~/lib/plan';
 import { dayHeading, weekLabel } from '~/lib/planText';
+import { HowThisWorks } from '~/components/guide/HowThisWorks';
 import { DinnerLine } from './DinnerLine';
 
 export interface WeekPlanProps {
@@ -25,6 +26,7 @@ export function WeekPlan({ days, recipes, checkedAt, today, onOpen, onAddToList 
   return (
     <Stack gap="md">
       {onAddToList && <Group><Button onClick={onAddToList}>Add to shopping list</Button></Group>}
+      {days.every(day => day.meal === undefined) && <HowThisWorks area="dinners" />}
       {Array.from({ length: WEEKS }, (_, week) => {
         const monday = weekDays(start, WEEKS * 7)[week * 7];
         // Days already gone are not listed. A later week with no dinner on any day is one line, and opens when asked.

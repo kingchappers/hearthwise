@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
+import { MemoryRouter } from 'react-router';
+import { helpLink } from '~/lib/guideContent';
 import type { PlanDay, Recipe } from '../../../../src/meals/types';
 import { expectNoViolations } from '~/test-utils/accessibility';
 import { WeekPlan } from '../WeekPlan';
@@ -16,10 +18,27 @@ const planDay = (day: string, meal: PlanDay['meal'], over: Partial<PlanDay> = {}
 });
 
 function renderPlan(days: PlanDay[], recipes: Recipe[] | undefined = [recipe()], checkedAt?: number, onOpen = vi.fn()) {
-  const view = render(<MantineProvider env="test"><WeekPlan days={days} recipes={recipes} checkedAt={checkedAt} today={TODAY} onOpen={onOpen} /></MantineProvider>);
+  const view = render(<MantineProvider env="test"><MemoryRouter><WeekPlan days={days} recipes={recipes} checkedAt={checkedAt} today={TODAY} onOpen={onOpen} /></MemoryRouter></MantineProvider>);
   return { ...view, onOpen };
 }
 const row = (name: RegExp | string) => screen.getByRole('button', { name });
+
+describe('WeekPlan: the Help link', () => {
+  it('links to its section of Help when no day has a dinner', () => {
+    renderPlan([]);
+    expect(screen.getByRole('link', { name: 'How this works' })).toHaveAttribute('href', helpLink('dinners'));
+  });
+
+  it('has no link when any day has a dinner, even in a later week', () => {
+    renderPlan([planDay('2026-12-02', { title: 'Takeaway' })]);
+    expect(screen.queryByRole('link', { name: 'How this works' })).toBeNull();
+  });
+
+  it('has no link when a day has a plan entry with no meal on it, and another does have one', () => {
+    renderPlan([planDay('2026-11-15', undefined), planDay('2026-11-16', { title: 'Soup' })]);
+    expect(screen.queryByRole('link', { name: 'How this works' })).toBeNull();
+  });
+});
 
 describe('WeekPlan', () => {
   it('shows the current week and the next four, Monday to Sunday, under their own headings', () => {
@@ -102,7 +121,7 @@ describe('WeekPlan', () => {
     expect(screen.queryByRole('button', { name: 'Add to shopping list' })).not.toBeInTheDocument();
     first.unmount();
     const onAddToList = vi.fn();
-    render(<MantineProvider env="test"><WeekPlan days={[]} recipes={[]} checkedAt={undefined} today={TODAY} onOpen={vi.fn()} onAddToList={onAddToList} /></MantineProvider>);
+    render(<MantineProvider env="test"><MemoryRouter><WeekPlan days={[]} recipes={[]} checkedAt={undefined} today={TODAY} onOpen={vi.fn()} onAddToList={onAddToList} /></MemoryRouter></MantineProvider>);
     await userEvent.click(screen.getByRole('button', { name: 'Add to shopping list' }));
     expect(onAddToList).toHaveBeenCalled();
   });

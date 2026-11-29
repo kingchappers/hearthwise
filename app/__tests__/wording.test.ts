@@ -1,6 +1,7 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readableText, sourceFiles } from '../test-utils/sourceText';
 
 const APP = resolve(__dirname, '..');
 const BANNED = /\b(overdue|missed|streak|late|failed to complete)\b/i;
@@ -56,22 +57,6 @@ const FIXED_PHRASES = [
   'Not scaled', 'Get everything out', 'Steps', 'Start again', 'Kept as typed', 'Checking the recipe…', 'This recipe was deleted', 'This recipe is gone', 'Last changed by',
 ];
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap(name => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === '__tests__' || name === 'test-utils' ? [] : sourceFiles(path);
-    return /\.tsx?$/.test(name) && !/\.test\./.test(name) ? [path] : [];
-  });
-}
-
-// What a person can read: quoted strings and the text between JSX tags. Comments are left out.
-export function readableText(source: string): string[] {
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  const strings = [...code.matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)].map(match => match[2]);
-  const jsx = [...code.matchAll(/>([^<>{}\n]+)</g)].map(match => match[1]);
-  return [...strings, ...jsx];
-}
-
 // The files of the meal plan: the screens, the routes, the client data and the actions.
 function mealFiles(): string[] {
   return sourceFiles(APP).filter(file => {
@@ -100,6 +85,14 @@ function projectFiles(): string[] {
     const path = relative(APP, file).split('\\').join('/');
     return /^lib\/project[A-Za-z]*\.ts$/.test(path) || path === 'lib/projects.ts' || path.startsWith('components/projects/')
       || /^routes\/plan\.projects\./.test(path) || path === 'hooks/useProjectActions.tsx';
+  });
+}
+
+// The files of the guides: the content, the two pages and their components.
+function guideFiles(): string[] {
+  return sourceFiles(APP).filter(file => {
+    const path = relative(APP, file).split('\\').join('/');
+    return path === 'lib/guideContent.ts' || path === 'routes/guide.tsx' || path === 'routes/help.tsx' || path.startsWith('components/guide/');
   });
 }
 
@@ -309,5 +302,26 @@ describe('wording: projects', () => {
       readFileSync(file, 'utf8').split('\n').filter(line => /\b(red|crimson|#f00|#ff0000|c="red"|color="red")\b|color=["']red/i.test(line)).map(line => `${relative(APP, file)}: ${line.trim()}`),
     );
     expect(hits).toEqual([]);
+  });
+
+  it('finds the files of the guides', () => {
+    const files = guideFiles().map(file => relative(APP, file).split('\\').join('/'));
+    expect(files).toEqual(expect.arrayContaining(['lib/guideContent.ts', 'routes/guide.tsx', 'routes/help.tsx']));
+    expect(files.some(file => file.startsWith('components/guide/'))).toBe(true);
+  });
+
+  it('keeps every phase\'s banned words out of the guide text, including text across lines', () => {
+    const hits = guideFiles().flatMap(file =>
+      readableText(readFileSync(file, 'utf8'), { multiline: true })
+        .filter(line => BANNED.test(line) || BANNED_PHASE_2.test(line) || BANNED_PHASE_3.test(line) || BANNED_PHASE_5.test(line) || COST_VERDICT.test(line)
+          || (SENTENCE.test(line) && BANNED_PHASE_4.test(line)))
+        .map(line => `${relative(APP, file)}: ${line}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it('reads guide text that runs across lines', () => {
+    const text = readableText('const a = `You are\nbehind`;', { multiline: true });
+    expect(text.some(line => BANNED_PHASE_3.test(line))).toBe(true);
   });
 });

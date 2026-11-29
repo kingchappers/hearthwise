@@ -45,7 +45,7 @@ function AcceptInvite({ token, defaultName }: { token: string; defaultName: stri
     try {
       await accept.mutateAsync(confirmMove ? { token, displayName: name, confirmMove: true } : { token, displayName: name });
       clearInviteToken();
-      navigate('/', { replace: true });
+      navigate('/guide', { replace: true, state: { due: 'joined' } });
     } catch (failure) {
       console.error('Join: could not accept the invite', failure);
       const { outcome: next, final } = describeFailure(failure);
@@ -94,7 +94,7 @@ function LocalSignup({ token }: { token: string }) {
     // the password manager does not lose the invite.
     await signupWithInvite({ token, ...input });
     clearInviteToken();
-    navigate('/', { replace: true });
+    navigate('/guide', { replace: true, state: { due: 'joined' } });
   }
 
   return (

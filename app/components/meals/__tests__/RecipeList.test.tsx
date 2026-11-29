@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router';
+import { helpLink } from '~/lib/guideContent';
 import type { Recipe } from '../../../../src/meals/types';
 import type { RecipeFilter } from '~/lib/recipes';
 import { RecipeFilters } from '../RecipeFilters';
@@ -30,11 +31,13 @@ describe('RecipeList', () => {
     render(wrap(<RecipeList recipes={[]} filtered={false} />));
     expect(screen.getByText('No recipes yet.')).toBeInTheDocument();
     expect(screen.getByText('Add the first one with New recipe.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'How this works' })).toHaveAttribute('href', helpLink('recipes'));
   });
 
   it('says nothing matches when a filter leaves none', () => {
     render(wrap(<RecipeList recipes={[]} filtered />));
     expect(screen.getByText('No recipes match.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'How this works' })).toBeNull();
   });
 
   it('follows the address it is given for a row', () => {

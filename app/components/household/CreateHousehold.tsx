@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, Button, NativeSelect, Stack, TextInput } from '@mantine/core';
 import { useCreateHousehold } from '~/lib/household';
+import { cancelGuideAfterCreate, expectGuideAfterCreate } from '~/lib/guideHandoff';
 import { tryAgainText } from '~/lib/tryAgain';
 
 const MAX_NAME = 60;
@@ -38,9 +39,12 @@ export function CreateHousehold({ defaultDisplayName }: { defaultDisplayName: st
       return;
     }
     setError(null);
+    // The household refetch finishes before this resolves, and the gate leaves /welcome then, so the guide is asked for first.
+    expectGuideAfterCreate();
     try {
       await create.mutateAsync({ name: household, displayName: person, timezone });
     } catch (failure) {
+      cancelGuideAfterCreate();
       console.error('CreateHousehold: could not create the household', failure);
       setError(failureMessage(failure));
     }
