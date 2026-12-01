@@ -124,6 +124,18 @@ describe('inlineScriptHashes', () => {
   });
 });
 
+describe('inlineScriptHashes with unusual tags', () => {
+  const hash = (body: string): string => `sha256-${createHash('sha256').update(body).digest('base64')}`;
+
+  it.each(['</script >', '</script\n>', '</SCRIPT>', '</script foo="bar">'])('finds a script that ends with %j', closing => {
+    expect(inlineScriptHashes(`<script>a=1;${closing}`)).toEqual([hash('a=1;')]);
+  });
+
+  it('ignores a script with a src attribute written in capitals', () => {
+    expect(inlineScriptHashes('<script SRC="/a.js"></script>')).toEqual([]);
+  });
+});
+
 describe('buildCspHeader', () => {
   it('lists each hash once and keeps unsafe-inline out of script-src', () => {
     const header = buildCspHeader(['sha256-AAA', 'sha256-BBB']);

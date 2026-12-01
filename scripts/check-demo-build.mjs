@@ -69,7 +69,7 @@ export function findExternalReferences(dir) {
 
 export function inlineScriptHashes(html) {
   const hashes = [];
-  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)) {
     if (/\bsrc\s*=/i.test(match[1])) continue;
     hashes.push(`sha256-${createHash('sha256').update(match[2]).digest('base64')}`);
   }
