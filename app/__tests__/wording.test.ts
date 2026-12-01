@@ -35,6 +35,8 @@ const CALENDAR_PHRASES = [
   ' too often to show', 'Showing the nearest 2,000', 'Needs a signal', 'Link needs to be added again',
   'Calendars are not set up on this server', 'Not saved for offline yet', 'Time may be an hour out', 'Try again later', 'Checking the link...',
   'That is the most calendars we can add', 'No calendars added yet',
+  // The weekends view (HOA-64).
+  'Some items may not be showing yet', 'This weekend',
 ];
 // Phase 5 also avoids these in the projects files: nothing there reads as pressure, blame or a verdict on a plan. "claim" and "assign" are
 // never on screen (phase 4 uses "claim" for a send-once record, and both read as adversarial).

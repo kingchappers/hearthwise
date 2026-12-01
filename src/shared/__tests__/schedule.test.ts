@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, dayInZone, firstOnOrAfter, isDue, isRealDate, nextDueOn, weekStart } from '../schedule';
+import { addDays, dayInZone, firstOnOrAfter, isDue, isRealDate, nextDueOn, nextWeekends, weekStart } from '../schedule';
 import type { Repeat } from '../schedule';
 
 // 2026-03-01 is a Sunday.
@@ -168,5 +168,45 @@ describe('weekStart', () => {
     ['2028-02-29', '2028-02-28'], // a leap day
   ])('the Monday on or before %s is %s', (day, monday) => {
     expect(weekStart(day)).toBe(monday);
+  });
+});
+
+describe('nextWeekends', () => {
+  // 2026-11-28 is a Saturday.
+  const pair = (saturday: string, sunday: string) => ({ saturday, sunday });
+
+  it('starts with this weekend on a Saturday', () => {
+    expect(nextWeekends('2026-11-28', 1)).toEqual([pair('2026-11-28', '2026-11-29')]);
+  });
+
+  it('starts with this weekend on a Sunday, with the Saturday that has gone', () => {
+    expect(nextWeekends('2026-11-29', 1)).toEqual([pair('2026-11-28', '2026-11-29')]);
+  });
+
+  it('starts with the coming weekend on a Monday and on a Friday', () => {
+    expect(nextWeekends('2026-11-30', 1)).toEqual([pair('2026-12-05', '2026-12-06')]);
+    expect(nextWeekends('2026-12-04', 1)).toEqual([pair('2026-12-05', '2026-12-06')]);
+  });
+
+  it('gives four weekends a week apart, across a month and a year', () => {
+    expect(nextWeekends('2026-12-14', 4)).toEqual([
+      pair('2026-12-19', '2026-12-20'), pair('2026-12-26', '2026-12-27'), pair('2027-01-02', '2027-01-03'), pair('2027-01-09', '2027-01-10'),
+    ]);
+  });
+
+  it('keeps a Saturday and Sunday that end on the first of a month and year', () => {
+    expect(nextWeekends('2026-12-31', 1)).toEqual([pair('2027-01-02', '2027-01-03')]);
+    expect(nextWeekends('2025-12-27', 1)).toEqual([pair('2025-12-27', '2025-12-28')]);
+    expect(nextWeekends('2026-10-30', 2)).toEqual([pair('2026-10-31', '2026-11-01'), pair('2026-11-07', '2026-11-08')]);
+  });
+
+  it('is not moved by the clocks changing', () => {
+    expect(nextWeekends('2026-03-23', 1)).toEqual([pair('2026-03-28', '2026-03-29')]);
+    expect(nextWeekends('2026-10-19', 1)).toEqual([pair('2026-10-24', '2026-10-25')]);
+  });
+
+  it('gives no weekends for a count of zero or less', () => {
+    expect(nextWeekends('2026-11-28', 0)).toEqual([]);
+    expect(nextWeekends('2026-11-28', -1)).toEqual([]);
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '../../../src/shared/timeline';
 import {
   ageText, calendarFailureText, dayHeading, feedFailureText, feedNotes, feedUpdatedText, nextText, NOT_SAVED, nowText, NOTHING_MORE, privateText, providerName, PROVIDER_STEPS, repeatText, SLOW_PROVIDER,
-  timeRange, zoneNote,
+  SOME_MISSING, timeRange, weekendHeading, zoneNote,
 } from '../calendarText';
 import type { FeedView } from '../../../src/calendar/types';
 
@@ -183,5 +183,28 @@ describe('the slow provider note and the provider steps', () => {
     expect(PROVIDER_STEPS.map(step => step.name)).toEqual(['Google', 'Outlook', 'Apple', 'Proton']);
     expect(PROVIDER_STEPS[0].steps).toBe('In Google Calendar: Settings, your calendar, Integrate calendar, Secret address in iCal format.');
     for (const step of PROVIDER_STEPS) expect(step.steps.length).toBeGreaterThan(20);
+  });
+});
+
+describe('weekendHeading', () => {
+  it('names a weekend by its dates, with the month once when both days share it', () => {
+    expect(weekendHeading('2026-12-05', '2026-12-06', '2026-12-02')).toBe('5 and 6 December');
+  });
+
+  it('names both months when the weekend crosses a month, and across a year', () => {
+    expect(weekendHeading('2026-10-31', '2026-11-01', '2026-10-28')).toBe('31 October and 1 November');
+    expect(weekendHeading('2026-12-31', '2027-01-01', '2026-12-30')).toBe('31 December and 1 January');
+  });
+
+  it('says This weekend when today is the Saturday or the Sunday, and the dates on a Friday', () => {
+    expect(weekendHeading('2026-11-28', '2026-11-29', '2026-11-28')).toBe('This weekend');
+    expect(weekendHeading('2026-11-28', '2026-11-29', '2026-11-29')).toBe('This weekend');
+    expect(weekendHeading('2026-11-28', '2026-11-29', '2026-11-27')).toBe('28 and 29 November');
+  });
+});
+
+describe('SOME_MISSING', () => {
+  it('says items may be missing, without a word that blames or alarms', () => {
+    expect(SOME_MISSING).toBe('Some items may not be showing yet');
   });
 });

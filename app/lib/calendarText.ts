@@ -41,6 +41,21 @@ export const privateText = (otherName: string): string => `Only you can see the 
 
 export const zoneNote = (zone: string): string => `Times are shown in ${zone}`;
 
+// The line above the weekends when a read behind them has not finished, so a day with nothing on is not taken for a day with nothing in it.
+export const SOME_MISSING = 'Some items may not be showing yet';
+
+const DATE_PART = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+const MONTH_PART = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' });
+const dateOf = (day: string): Date => new Date(`${day}T00:00:00Z`);
+
+// A weekend's heading: This weekend when today is in it, otherwise its dates with the month said once when both days share it.
+export function weekendHeading(saturday: string, sunday: string, today: string): string {
+  if (today === saturday || today === sunday) return 'This weekend';
+  const sameMonth = MONTH_PART.format(dateOf(saturday)) === MONTH_PART.format(dateOf(sunday));
+  if (sameMonth) return `${dateOf(saturday).getUTCDate()} and ${DATE_PART.format(dateOf(sunday))}`;
+  return `${DATE_PART.format(dateOf(saturday))} and ${DATE_PART.format(dateOf(sunday))}`;
+}
+
 export const dayHeading = (day: string, today: string): string => (day === today ? `Today, ${formatDay(day)}` : formatDay(day));
 
 // How an event repeats, or nothing for one that does not.
