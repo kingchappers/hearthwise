@@ -3,7 +3,8 @@ import { Accordion, Anchor, List, Stack, Text, Title } from '@mantine/core';
 import { Link, useLocation } from 'react-router';
 import { AreaSection } from '~/components/guide/AreaSection';
 import { DefaultLayout } from '~/components/layout/DefaultLayout';
-import { AREAS, GENERAL } from '~/lib/guideContent';
+import { isDemo } from '~/demo/flag';
+import { AREAS, GENERAL, generalFor } from '~/lib/guideContent';
 import { pageTitle } from '~/lib/pageTitle';
 import type { Route } from './+types/help';
 
@@ -42,7 +43,7 @@ function HelpContent() {
             <Accordion.Panel><AreaSection area={area} /></Accordion.Panel>
           </Accordion.Item>
         ))}
-        {GENERAL.map(item => (
+        {generalFor(isDemo()).map(item => (
           <Accordion.Item key={item.id} value={item.id} id={item.id}>
             <Accordion.Control style={{ minHeight: 44 }}>{item.title}</Accordion.Control>
             <Accordion.Panel>

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
@@ -101,5 +101,16 @@ describe('Help', () => {
     const { container } = renderHelp('/help#projects');
     await expectNoViolations(container);
     expectSoundHeadings(container);
+  });
+});
+
+describe('Help in the demo', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('says what the demo cannot do where the app would describe installing and notifications', () => {
+    vi.stubEnv('VITE_DEMO', 'true');
+    renderHelp('/help#install');
+    expect(screen.getByText(/cannot be installed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Add to Home Screen/)).toBeNull();
   });
 });

@@ -14,6 +14,9 @@ import { SignOutDialog } from './SignOutDialog';
 import { UpdateNotice } from './UpdateNotice';
 import { RegisterMutations } from './RegisterMutations';
 import { guideAfterCreateExpected } from '~/lib/guideHandoff';
+import { DemoBanner } from '~/demo/DemoBanner';
+import { isDemo } from '~/demo/flag';
+import { useSwitching } from '~/demo/switchPerson';
 import { useHousehold } from '~/lib/household';
 import { peekInviteToken } from '~/lib/inviteToken';
 import { useHouseholdRuntime } from '~/lib/householdRuntime';
@@ -180,6 +183,18 @@ function MainContent({ session, signInError, children }: { session: SessionState
   return <SignedOutPanel sessionEnded={session === 'sessionEnded'} signInError={signInError} />;
 }
 
+// While the demo's person switch runs, the page content is replaced so no screen shows one person against the other's data. The layout
+// stays mounted: its effect is what stores the new person.
+function SwitchGate({ children }: { children: React.ReactNode }) {
+  const switching = useSwitching();
+  if (!isDemo() || !switching) return <>{children}</>;
+  return (
+    <Group justify="center" py="xl" role="status" aria-label="Switching person">
+      <Loader />
+    </Group>
+  );
+}
+
 function LayoutShell({ children }: { children: React.ReactNode }) {
   const session = useSessionState();
   const { isAuthenticated, user, launching } = useAuth();
@@ -227,9 +242,10 @@ function LayoutShell({ children }: { children: React.ReactNode }) {
 
       {/* Clears the phone tab bar, which is fixed to the bottom of the screen. */}
       <AppShell.Main id="main" tabIndex={-1} style={{ outline: 'none', paddingBottom: 'calc(var(--tab-bar-height) + var(--mantine-spacing-xl))' }}>
+        {isDemo() && <DemoBanner />}
         <UpdateNotice />
         {launching && <Text size="sm" role="status">Signing in…</Text>}
-        <MainContent session={session} signInError={signInError}>{children}</MainContent>
+        <SwitchGate><MainContent session={session} signInError={signInError}>{children}</MainContent></SwitchGate>
         <SignOutDialog />
       </AppShell.Main>
       <BottomTabs />

@@ -28,6 +28,7 @@ import { Notifications } from '@mantine/notifications';
 import { useEffect } from 'react';
 import { HouseholdProvider } from './lib/householdRuntime';
 import { registerServiceWorker } from './lib/serviceWorker';
+import { isDemo } from './demo/flag';
 
 export const theme = createTheme({
   primaryColor: 'hearth',
@@ -99,7 +100,7 @@ const APPLE_SPLASH_SCREENS = [
 ];
 
 export const links: Route.LinksFunction = () => [
-  { rel: "manifest", href: "/manifest.webmanifest" },
+  ...(isDemo() ? [] : [{ rel: "manifest", href: "/manifest.webmanifest" }]),
   { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
   { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
   { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
@@ -150,7 +151,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   // On every load: a launch with no signal needs the worker to have been installed by an earlier one.
-  useEffect(() => { void registerServiceWorker(); }, []);
+  useEffect(() => { if (!isDemo()) void registerServiceWorker(); }, []);
   return <Outlet />;
 }
 

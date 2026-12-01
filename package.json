@@ -4,15 +4,18 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "build": "react-router build && node scripts/build-static-handler.cjs && node scripts/build-api-handler.cjs && node scripts/build-push-handler.cjs",
+    "build": "react-router build && node scripts/check-demo-build.mjs --production build/client && node scripts/build-static-handler.cjs && node scripts/build-api-handler.cjs && node scripts/build-push-handler.cjs",
     "dev": "react-router dev",
     "start": "react-router-serve ./build/server/index.js",
     "typecheck": "react-router typegen && tsc",
+    "build:demo": "node scripts/build-demo.cjs && node scripts/check-demo-build.mjs --demo build/demo/client",
     "build:container": "node scripts/build-container.cjs",
     "test": "vitest run",
+    "test:demo": "REQUIRE_DEMO_OUTPUT=1 vitest run src/demo/__tests__/builtDemo.test.ts",
     "test:build": "REQUIRE_BUILD_OUTPUT=1 vitest run src/calendar/__tests__/buildOutputs.test.ts",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:demo": "playwright test -c playwright.demo.config.ts",
     "store-cli": "node scripts/build-store-cli.cjs && node build/store-cli/store-cli.js"
   },
   "dependencies": {
@@ -23,9 +26,9 @@
     "@mantine/form": "^8.3.7",
     "@mantine/hooks": "^8.3.7",
     "@mantine/notifications": "8.3.12",
-    "@react-router/fs-routes": "^8.3.0",
-    "@react-router/node": "^8.3.0",
-    "@react-router/serve": "^8.3.0",
+    "@react-router/fs-routes": "^8.5.1",
+    "@react-router/node": "^8.5.1",
+    "@react-router/serve": "^8.5.1",
     "@tabler/icons-react": "^3.35.0",
     "@tanstack/query-async-storage-persister": "^5.107.1",
     "@tanstack/react-query": "^5.107.1",
@@ -38,7 +41,7 @@
     "jwks-rsa": "^3.2.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-router": "^8.3.0",
+    "react-router": "^8.5.1",
     "uuid": "^14.0.3"
   },
   "devDependencies": {
@@ -47,7 +50,7 @@
     "@aws-sdk/client-ssm": "^3.1144.0",
     "@aws-sdk/lib-dynamodb": "^3.1085.0",
     "@playwright/test": "^1.65.0",
-    "@react-router/dev": "^8.3.0",
+    "@react-router/dev": "^8.5.1",
     "@tailwindcss/vite": "^4.1.13",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^7.0.0",
@@ -92,6 +95,7 @@
     "vite": "^7.3.7",
     "postcss": "^8.5.23",
     "undici": "^7.30.1",
-    "postcss-selector-parser": "^7.1.3"
+    "postcss-selector-parser": "^7.1.3",
+    "cross-spawn": "^7.1.2"
   }
 }

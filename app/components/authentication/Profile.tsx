@@ -1,3 +1,4 @@
+import { isDemo } from '~/demo/flag';
 import { useAuth } from '~/lib/auth';
 import { requestSignOut } from '~/lib/signOut';
 import { Box, Avatar, Menu, UnstyledButton } from '@mantine/core';
@@ -18,9 +19,10 @@ export const Profile = () => {
     return <div className="loading-text">Loading profile...</div>;
   }
 
+  // The demo has no sign out, which is the menu's only item, so the menu is switched off there.
   return (
     isAuthenticated && user ? (
-        <Menu withArrow>
+        <Menu withArrow disabled={isDemo()}>
           <Menu.Target>
             <UnstyledButton aria-label={`Account: ${user.name || user.email || 'you'}`} style={{ minWidth: 44, minHeight: 44, display: 'flex', alignItems: 'center' }}>
               <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '0.5rem', margin: '0rem' }}>

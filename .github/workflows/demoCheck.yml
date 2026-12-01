@@ -1,0 +1,32 @@
+# Builds the browser demo and runs its checks and browser tests on every pull request. It holds no secret and no AWS role, and it
+# deploys nothing: the demo is published by hand until a later change adds a publishing workflow.
+
+name: Demo check
+
+on:
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    name: Build and test the demo
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+      with:
+        node-version: 24.x
+        cache: 'yarn'
+    - run: yarn install --frozen-lockfile
+    - run: yarn typecheck
+
+    # build:demo supplies its own dummy Auth0 values and refuses real ones, then checks the bundle and writes the headers.
+    - run: yarn build:demo
+    - run: yarn test:demo
+
+    - run: yarn playwright install --with-deps chromium
+    - run: yarn test:e2e:demo

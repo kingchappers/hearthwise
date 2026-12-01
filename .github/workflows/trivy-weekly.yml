@@ -5,6 +5,9 @@
 # .trivyignore, so there is one list of accepted risks. A finding turns the run red and GitHub emails the repository owner.
 #
 # `latest` is what hosting platforms run; `edge` is what the next release will carry. Both tags are public: no login, no secrets.
+#
+# `latest` exists only once a release tag (vX.Y.Z) has been pushed. Until then there is nothing to scan, so that leg says so and passes.
+# Only a "manifest unknown" answer counts as not published: any other failure to look the tag up still turns the run red.
 
 name: Weekly image scan
 
@@ -27,7 +30,24 @@ jobs:
         tag: [ latest, edge ]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+      - name: Check the tag is published
+        id: published
+        env:
+          IMAGE: ghcr.io/kingchappers/hearthwise:${{ matrix.tag }}
+        run: |
+          set -uo pipefail
+          if output=$(docker manifest inspect "$IMAGE" 2>&1); then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          elif echo "$output" | grep -qiE 'manifest unknown|no such manifest'; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$IMAGE has not been published yet, so there is nothing to scan. It appears with the first release tag."
+          else
+            echo "$output"
+            echo "::error::Could not look up $IMAGE"
+            exit 1
+          fi
       - name: Scan for high and critical vulnerabilities
+        if: steps.published.outputs.published == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           image-ref: ghcr.io/kingchappers/hearthwise:${{ matrix.tag }}

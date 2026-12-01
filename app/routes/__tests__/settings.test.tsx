@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
@@ -109,5 +109,27 @@ describe('Settings', () => {
   it('has nothing left over from a budgeting app', () => {
     const { container } = renderSettings();
     expect(container.textContent ?? '').not.toMatch(/money|bill|budget|transaction|pay day|milestone|assistant|access token|API docs/i);
+  });
+});
+
+describe('Settings in the demo', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('replaces the Notifications card with a note and offers no sign out', () => {
+    vi.stubEnv('VITE_DEMO', 'true');
+    renderSettings();
+    expect(screen.getByRole('heading', { level: 2, name: 'Notifications' })).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent('Notifications need a real account.');
+    expect(screen.queryByText('push check')).toBeNull();
+    expect(screen.queryByText('reminders')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Signing in' })).toBeNull();
+    expect(screen.queryByText(SESSION_LIFETIME_TEXT)).toBeNull();
+  });
+
+  it('keeps the Notifications anchor the prompt points at', () => {
+    vi.stubEnv('VITE_DEMO', 'true');
+    const { container } = renderSettings();
+    expect(container.querySelector('#notifications')).not.toBeNull();
   });
 });

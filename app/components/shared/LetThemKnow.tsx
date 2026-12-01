@@ -1,4 +1,5 @@
 import { Checkbox, Text } from '@mantine/core';
+import { isDemo } from '~/demo/flag';
 import { useHousehold } from '~/lib/household';
 import { useLetThemKnow } from '~/lib/letThemKnow';
 
@@ -8,7 +9,8 @@ export function LetThemKnow() {
   const box = useLetThemKnow();
   const data = household.data;
   const other = data?.members.find(member => member.userId !== data.me.userId);
-  if (!other) return null;
+  // The demo sends no messages, so it offers no tick.
+  if (!other || isDemo()) return null;
   return (
     <>
       <Checkbox

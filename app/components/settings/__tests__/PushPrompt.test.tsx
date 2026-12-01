@@ -46,3 +46,13 @@ describe('PushPrompt', () => {
     expect(screen.queryByRole('link', { name: 'Notification settings' })).toBeNull();
   });
 });
+
+describe('PushPrompt in the demo', () => {
+  it('shows nothing, because the demo\'s config has no push key', async () => {
+    state.vapid = undefined;
+    ui();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(screen.queryByRole('link', { name: 'Notification settings' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Not now' })).toBeNull();
+  });
+});

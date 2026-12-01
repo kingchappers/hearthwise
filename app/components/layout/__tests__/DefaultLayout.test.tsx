@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
@@ -33,6 +33,7 @@ vi.mock('../../authentication/Authentication', () => ({ default: () => null }));
 vi.mock('../../authentication/AuthProvider', () => ({ AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
 import { expectGuideAfterCreate, clearGuideAfterCreate } from '~/lib/guideHandoff';
+import { beginSwitching, endSwitching } from '~/demo/switchPerson';
 import { DefaultLayout, isPublicPath } from '../DefaultLayout';
 
 function renderLayout(children: React.ReactNode = <p>page</p>, url: string = '/') {
@@ -329,6 +330,35 @@ describe('launching before sign-in has finished', () => {
   it('shows no note once signed in', () => {
     renderLayout();
     expect(screen.queryByText('Signing in…')).not.toBeInTheDocument();
+  });
+});
+
+describe('the demo banner', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is not shown in a normal build', () => {
+    renderLayout();
+    expect(screen.queryByText(/this is a demo/i)).toBeNull();
+  });
+
+  it('is shown above the page in the demo build', () => {
+    vi.stubEnv('VITE_DEMO', 'true');
+    renderLayout(<p>page content</p>);
+    expect(screen.getByText(/this is a demo/i)).toBeInTheDocument();
+    expect(screen.getByText('page content')).toBeInTheDocument();
+  });
+
+  it('replaces the page, not the layout, while the person switch runs', () => {
+    vi.stubEnv('VITE_DEMO', 'true');
+    act(() => beginSwitching());
+    try {
+      renderLayout(<p>page content</p>);
+      expect(screen.queryByText('page content')).toBeNull();
+      expect(screen.getByRole('status', { name: 'Switching person' })).toBeInTheDocument();
+      expect(screen.getByText(/this is a demo/i)).toBeInTheDocument();
+    } finally {
+      act(() => endSwitching());
+    }
   });
 });
 
