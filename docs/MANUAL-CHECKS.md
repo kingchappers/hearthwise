@@ -102,6 +102,17 @@ Run these on a real phone, with the in-app guides in place. Design: `docs/design
 - [ ] The header with the Help control at 360px wide and the largest text size: the mark and the controls do not overlap or clip. If they do, widen the wordmark rule in `app/app.css`.
 - [ ] Open Help with no signal. Then follow the installing text on a real iPhone (Add to Home Screen) and an Android phone, and the notification text on an iPhone after it is on the Home Screen.
 
+## Browser demo (HOA-65)
+
+Run these against the deployed `pages.dev` address, on a real phone, before sharing the link. Design: `docs/designs/browser-demo.md`.
+
+- [ ] Open the demo with the browser's network panel open (a computer, then a phone with remote inspection if you can). Use every area and switch person twice. No request goes to any address but the demo's own, and the Application tab shows nothing in local storage, IndexedDB or service workers.
+- [ ] Switch person on a phone. Open the calendar as Mara and see the private appointment. Switch to Theo: it shows only "Busy", and the title, place and notes appear nowhere on the page.
+- [ ] Press "Reset demo", and reload: everything you added is gone and the dates are today's. Leave a tab open overnight, reload, and check the dates again.
+- [ ] Open Settings, the calendar's Calendars button and Help: each note says it needs a real account, nothing errors, and there is no Sign out, no Remove from household and no "Tell Alex" tick.
+- [ ] The banner at 360px wide with the largest text size: the two buttons wrap, nothing is cut off, and each is easy to hit with a thumb.
+- [ ] Redeploy the demo with a tab open and press a link in the old tab: the page reloads and the demo starts again.
+
 ## Reading and touch
 
 - [ ] Every screen at the largest text size and with reduce motion on (Settings): nothing is cut off, no two controls overlap, and every button is easy to hit with a thumb.

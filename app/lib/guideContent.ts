@@ -140,6 +140,31 @@ export const GENERAL: GeneralTip[] = [
   },
 ];
 
+// The tips for the demo build: what the demo cannot do replaces what the full app does. The ids stay, so a link to a tip still opens it.
+const DEMO_GENERAL: GeneralTip[] = [
+  {
+    id: 'offline',
+    title: 'Working without a signal',
+    lines: [
+      'The demo runs in this page and is not saved. Reload it, or press "Reset demo", to start again.',
+      'The full app opens with no signal and keeps your changes on your phone until you are back online.',
+    ],
+  },
+  {
+    id: 'install',
+    title: 'Putting it on your phone',
+    lines: ['The demo cannot be installed. The full app can be put on your phone from the browser menu.'],
+  },
+  {
+    id: 'notifications',
+    title: 'Notifications',
+    lines: ['Notifications need a real account. In the full app, nothing is sent unless you turn it on in Settings.'],
+  },
+  GENERAL.find(item => item.id === 'deleted') as GeneralTip,
+];
+
+export const generalFor = (demo: boolean): GeneralTip[] => (demo ? DEMO_GENERAL : GENERAL);
+
 export const WELCOME_LINES: string[] = AREAS.map(area => area.purpose);
 
 export function helpLink(id: string): string {

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
@@ -106,5 +106,19 @@ describe('Profile avatar', () => {
 
     expect(screen.queryByRole('img', { name: 'Sam Tester' })).not.toBeInTheDocument();
     expect(screen.getByText('ST')).toBeInTheDocument();
+  });
+});
+
+describe('Profile in the demo', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('shows who the visitor is but has no menu, because its only item is Logout', async () => {
+    vi.stubEnv('VITE_DEMO', 'true');
+    mockAuthedUser();
+    render(<MantineProvider env="test"><MemoryRouter><Profile /></MemoryRouter></MantineProvider>);
+    const account = screen.getByLabelText('Account: Sam Tester');
+    expect(account).toBeInTheDocument();
+    await userEvent.setup().click(account);
+    expect(screen.queryByText('Logout')).toBeNull();
   });
 });

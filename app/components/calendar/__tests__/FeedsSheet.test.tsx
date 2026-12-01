@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FeedView } from '../../../../src/calendar/types';
@@ -161,5 +161,17 @@ describe('FeedsSheet: accessibility', () => {
     renderSheet();
     await userEvent.click(screen.getByRole('button', { name: 'Add a calendar' }));
     await expectNoViolations(screen.getByRole('dialog'));
+  });
+});
+
+describe('FeedsSheet in the demo', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('shows the note in place of the list and the forms, and offers nothing to add', () => {
+    vi.stubEnv('VITE_DEMO', 'true');
+    renderSheet();
+    expect(screen.getByRole('note')).toHaveTextContent('Calendar links need a real account.');
+    expect(screen.queryByRole('button', { name: /add/i })).toBeNull();
+    expect(screen.queryByText('Work')).toBeNull();
   });
 });

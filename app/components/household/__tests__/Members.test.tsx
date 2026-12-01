@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
@@ -70,5 +70,21 @@ describe('Members', () => {
     renderMembers('auth0|bea');
     expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
     expect(screen.getByText('Only the person who made the household can remove people.')).toBeInTheDocument();
+  });
+});
+
+describe('Members in the demo', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('offers no way to remove the other person, so the visitor cannot leave the demo with a non-member', () => {
+    vi.stubEnv('VITE_DEMO', 'true');
+    renderMembers('auth0|ann');
+    expect(screen.queryByRole('button', { name: /remove/i })).toBeNull();
+    expect(screen.queryByText(/Only the person who made the household can remove people/)).toBeNull();
+  });
+
+  it('still offers it in a normal build', () => {
+    renderMembers('auth0|ann');
+    expect(screen.getByRole('button', { name: 'Remove Bea from household' })).toBeInTheDocument();
   });
 });

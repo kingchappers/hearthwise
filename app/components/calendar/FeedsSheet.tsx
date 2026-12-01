@@ -4,6 +4,8 @@ import type { FeedShare, FeedView } from '../../../src/calendar/types';
 import { MAX_FEED_LABEL } from '../../../src/shared/calendarValidation';
 import type { FeedActions, FeedOutcome } from '~/hooks/useFeedActions';
 import { feedNotes, feedUpdatedText, PROVIDER_STEPS, providerName, SLOW_PROVIDER } from '~/lib/calendarText';
+import { DemoNote } from '~/demo/DemoNote';
+import { isDemo } from '~/demo/flag';
 import { ResponsiveSheet } from '../layout/ResponsiveSheet';
 
 export interface FeedsSheetProps {
@@ -148,6 +150,8 @@ function AddForm({ online, otherName, actions, onDone }: { online: boolean; othe
 // kept in nothing but this form's own state, and cleared when the form closes.
 export function FeedsSheet({ opened, onClose, feeds, now, online, otherName, actions }: FeedsSheetProps) {
   const [adding, setAdding] = useState(false);
+  // A calendar link needs the network and a key, which the demo does not have.
+  if (isDemo()) return <ResponsiveSheet opened={opened} onClose={onClose} title="Calendars"><DemoNote feature="feeds" /></ResponsiveSheet>;
   return (
     <ResponsiveSheet opened={opened} onClose={onClose} title="Calendars">
       <Stack>

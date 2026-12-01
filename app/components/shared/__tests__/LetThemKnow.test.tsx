@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
@@ -46,5 +46,16 @@ describe('LetThemKnow', () => {
     household.current = { status: 'ready', data: { me: { userId: 'a' }, members: [{ userId: 'a', displayName: 'Sam' }] } };
     ui();
     expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+});
+
+describe('LetThemKnow in the demo', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is hidden, because no message can be sent', () => {
+    vi.stubEnv('VITE_DEMO', 'true');
+    ui();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/Tell Alex/)).toBeNull();
   });
 });

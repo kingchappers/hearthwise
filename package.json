@@ -4,15 +4,18 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "build": "react-router build && node scripts/build-static-handler.cjs && node scripts/build-api-handler.cjs && node scripts/build-push-handler.cjs",
+    "build": "react-router build && node scripts/check-demo-build.mjs --production build/client && node scripts/build-static-handler.cjs && node scripts/build-api-handler.cjs && node scripts/build-push-handler.cjs",
     "dev": "react-router dev",
     "start": "react-router-serve ./build/server/index.js",
     "typecheck": "react-router typegen && tsc",
+    "build:demo": "node scripts/build-demo.cjs && node scripts/check-demo-build.mjs --demo build/demo/client",
     "build:container": "node scripts/build-container.cjs",
     "test": "vitest run",
+    "test:demo": "REQUIRE_DEMO_OUTPUT=1 vitest run src/demo/__tests__/builtDemo.test.ts",
     "test:build": "REQUIRE_BUILD_OUTPUT=1 vitest run src/calendar/__tests__/buildOutputs.test.ts",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:demo": "playwright test -c playwright.demo.config.ts",
     "store-cli": "node scripts/build-store-cli.cjs && node build/store-cli/store-cli.js"
   },
   "dependencies": {

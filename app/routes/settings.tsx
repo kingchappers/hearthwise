@@ -2,6 +2,8 @@ import { Anchor, Button, Card, Input, Radio, SegmentedControl, Stack, Switch, Te
 import { Link } from 'react-router';
 import { DefaultLayout } from '~/components/layout/DefaultLayout';
 import { InviteLink } from '~/components/household/InviteLink';
+import { DemoNote } from '~/demo/DemoNote';
+import { isDemo } from '~/demo/flag';
 import { Members } from '~/components/household/Members';
 import { CalendarColour } from '~/components/settings/CalendarColour';
 import { RelativeTimes } from '~/components/settings/RelativeTimes';
@@ -103,12 +105,14 @@ function SettingsContent() {
 
       <Card withBorder id="notifications">
         <Title order={2} size="h4" mb="sm">Notifications</Title>
-        <Stack gap="lg">
-          <Text size="sm">Everything here is off until you turn it on. These settings are yours; the other person keeps their own.</Text>
-          <PushCheck />
-          <Reminders />
-          <QuietHours />
-        </Stack>
+        {isDemo() ? <DemoNote feature="notifications" /> : (
+          <Stack gap="lg">
+            <Text size="sm">Everything here is off until you turn it on. These settings are yours; the other person keeps their own.</Text>
+            <PushCheck />
+            <Reminders />
+            <QuietHours />
+          </Stack>
+        )}
       </Card>
 
       <Card withBorder>
@@ -124,13 +128,15 @@ function SettingsContent() {
         <CalendarColour />
       </Card>
 
-      <Card withBorder>
-        <Title order={2} size="h4" mb="sm">Signing in</Title>
-        <Stack gap="sm" align="flex-start">
-          <Text size="sm">{SESSION_LIFETIME_TEXT}</Text>
-          <Button variant="default" onClick={requestSignOut}>Sign out</Button>
-        </Stack>
-      </Card>
+      {!isDemo() && (
+        <Card withBorder>
+          <Title order={2} size="h4" mb="sm">Signing in</Title>
+          <Stack gap="sm" align="flex-start">
+            <Text size="sm">{SESSION_LIFETIME_TEXT}</Text>
+            <Button variant="default" onClick={requestSignOut}>Sign out</Button>
+          </Stack>
+        </Card>
+      )}
 
       <Card withBorder>
         <Title order={2} size="h4" mb="sm">Help</Title>

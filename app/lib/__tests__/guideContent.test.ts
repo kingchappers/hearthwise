@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NAV_ITEMS } from '../../components/layout/DefaultLayout';
-import { AREAS, GENERAL, WELCOME_LINES, helpLink } from '../guideContent';
+import { AREAS, GENERAL, WELCOME_LINES, generalFor, helpLink } from '../guideContent';
 
 const ROUTES = resolve(__dirname, '..', '..', 'routes');
 
@@ -62,5 +62,21 @@ describe('guide content', () => {
     for (const area of AREAS) expect(routeExists(area.path), area.path).toBe(true);
     expect(routeExists('/help')).toBe(true);
     expect(routeExists('/nowhere')).toBe(false);
+  });
+});
+
+describe('the general tips in the demo', () => {
+  it('are the real ones in a normal build', () => {
+    expect(generalFor(false)).toBe(GENERAL);
+  });
+
+  it('keep the same ids, so a link to a tip still opens it, and say what the demo cannot do', () => {
+    const demo = generalFor(true);
+    expect(demo.map(item => item.id)).toEqual(GENERAL.map(item => item.id));
+    const text = (id: string): string => demo.find(item => item.id === id)!.lines.join(' ');
+    expect(text('offline')).toContain('not saved');
+    expect(text('install')).toContain('cannot be installed');
+    expect(text('notifications')).toContain('need a real account');
+    expect(demo.find(item => item.id === 'deleted')).toEqual(GENERAL.find(item => item.id === 'deleted'));
   });
 });

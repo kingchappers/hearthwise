@@ -377,3 +377,15 @@ The design is `docs/designs/phase-5-diy-projects.md`. The author decided the sco
 | Add-to-list notices | A press where every line was already there saves a project notice, "Already on the list"; a line that was on the list and since cleared says "Added earlier, and since cleared" from the shopping list the app already has | The server answers a status for each line and the app has the list |
 | Cost figures read "£1,250" | They read "£1,250.00": `formatPounds` always prints pence | One formatter for money |
 | Undo of a deleted step | A toast with Undo keeps the deleted step's words for as long as it shows; Undo writes them again under a new id | Not a restore kind (Alternative T) |
+
+## Browser demo (HOA-65, 2026-12-01)
+
+| Decision | What was done | Why |
+|----------|---------------|-----|
+| A second build, not a second app | `VITE_DEMO=true` selects the demo; the real route handlers run in the page over `MemoryStore` | The demo shows the real rules (agreement, holds, private events) and cannot drift as a mock would |
+| Identity | The app's local sign-in mode, with the current person held by the fetch takeover and a person switch in the banner | No new sign-in provider, token scheme or change to `AuthProvider` |
+| No saved state | `localStorage`, `sessionStorage` and `idb-keyval` are replaced with memory; no service worker | A reload is the reset, and a visitor leaves nothing behind |
+| Isolation from the real app | Node-only replacements apply only to imports from `src/`; the `idb-keyval` swap only under the flag; `yarn build` fails on the demo marker | Real offline storage must never be swapped for memory |
+| Deploy credential | A Cloudflare API token limited to Pages edit on the project `hearthwise-demo`, used by hand for the first release. No workflow holds it. | The repository is public. A publishing workflow is a second change and needs its own decision here. |
+| CI | `.github/workflows/demoCheck.yml` runs on pull requests with no secret, no AWS role and no deploy | It catches drift, and `src/infra/__tests__/demoBuild.test.ts` pins that it stays that way |
+| Copying from Hoardwise | `scripts/check-demo-build.mjs`, `scripts/build-demo.cjs` and their tests are adapted from Hoardwise commit `b50544f`, with the sibling's names, API-spec check and `budget` names removed | The checks were already proven there |

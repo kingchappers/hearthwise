@@ -1,3 +1,4 @@
+import { isDemo } from '~/demo/flag';
 import { useState } from 'react';
 import { Alert, Button, Group, Paper, Stack, Text, TextInput } from '@mantine/core';
 import { useRemoveMember, useUpdateMe } from '~/lib/household';
@@ -64,13 +65,13 @@ function OtherMember({ member, canRemove }: { member: MemberSummary; canRemove: 
     <Stack gap="xs" align="flex-start">
       <Group justify="space-between" w="100%" wrap="wrap">
         <Text fw={600}>{member.displayName}</Text>
-        {canRemove && !confirming && (
+        {canRemove && !confirming && !isDemo() && (
           <Button variant="default" aria-label={`Remove ${member.displayName} from household`} onClick={() => setConfirming(true)}>
             Remove from household
           </Button>
         )}
       </Group>
-      {!canRemove && <Text size="sm">Only the person who made the household can remove people.</Text>}
+      {!canRemove && !isDemo() && <Text size="sm">Only the person who made the household can remove people.</Text>}
       {confirming && (
         <Paper withBorder p="sm" role="alertdialog" aria-label={`Remove ${member.displayName}`} w="100%">
           <Stack gap="xs">

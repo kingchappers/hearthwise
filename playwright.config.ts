@@ -4,6 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
 // (the design says WebKit "where the API allows"; it is not installed here).
 export default defineConfig({
   testDir: 'e2e',
+  // The demo build has its own config (playwright.demo.config.ts) and needs a built demo.
+  testIgnore: ['demo/**'],
   timeout: 60_000,
   retries: 0,
   fullyParallel: false,
