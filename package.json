@@ -12,7 +12,7 @@
     "build:container": "node scripts/build-container.cjs",
     "test": "vitest run",
     "test:demo": "REQUIRE_DEMO_OUTPUT=1 vitest run src/demo/__tests__/builtDemo.test.ts",
-    "test:build": "REQUIRE_BUILD_OUTPUT=1 vitest run src/calendar/__tests__/buildOutputs.test.ts",
+    "test:build": "REQUIRE_BUILD_OUTPUT=1 vitest run src/calendar/__tests__/buildOutputs.test.ts src/infra/__tests__/siteBuildOutput.test.ts",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:demo": "playwright test -c playwright.demo.config.ts",
