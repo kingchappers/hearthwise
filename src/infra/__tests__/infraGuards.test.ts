@@ -306,6 +306,25 @@ describe('the CI workflow', () => {
   it('reads the custom domain from a repository variable, which the plan check protects', () => {
     expect(workflow).toContain('TF_VAR_app_domain: ${{ vars.APP_DOMAIN }}');
   });
+
+  it('reads whether the front door certificate is ready from a repository variable, not a secret', () => {
+    expect(workflow).toContain('TF_VAR_cdn_domain_ready: ${{ vars.CDN_DOMAIN_READY }}');
+  });
+
+  it('uploads the site only after the apply, with a step of its own that gets no Auth0 or push secrets', () => {
+    const apply = workflow.indexOf('tofu apply -auto-approve tfplan');
+    const upload = workflow.indexOf('node scripts/deploy-site.mjs');
+    expect(apply).toBeGreaterThan(-1);
+    expect(upload).toBeGreaterThan(apply);
+    const step = workflow.slice(workflow.lastIndexOf('\n    - name:', upload), upload + 80);
+    expect(step).not.toContain('secrets.');
+  });
+
+  it('builds the site before it plans, because the plan reads the policy file the build writes', () => {
+    const deploy = workflow.slice(workflow.indexOf('\n  deploy:'));
+    expect(deploy.indexOf('yarn run build')).toBeGreaterThan(-1);
+    expect(deploy.indexOf('yarn run build')).toBeLessThan(deploy.indexOf('tofu plan'));
+  });
 });
 
 describe('the CloudFront front door (infra)', () => {
