@@ -528,10 +528,9 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   # out of the request statement above for the same reason as cloudfront:TagResource: with only a request-tag condition, the role
   # could tag another app's certificate "Application = <app_name>" and then own it. If RequestCertificate turns out to need
   # AddTagsToCertificate while creating, the apply that makes a certificate fails and nothing is changed.
-  # RequestCertificate with tags needs acm:AddTagsToCertificate as well: allowed only on a certificate with no Application tag yet,
-  # and only with this app's tag keys. There is no aws:RequestTag condition: ACM does not supply it to this check (found in the first
-  # deploy). The tag value is still pinned by AcmRequestTagged. Same reasoning and same limit as CloudFrontTagNew.
-  # FOLLOW-UP: once the certificate in us-east-1 exists and is tagged, delete this statement; renewals and edits do not need it.
+  # RequestCertificate with tags needs acm:AddTagsToCertificate as well. It is allowed only where the resource tag is already this
+  # app's (see below), and only with this app's tag keys. The tag value is also pinned by AcmRequestTagged.
+  # FOLLOW-UP: once the certificate in us-east-1 exists and is tagged, this statement can go; renewals and edits do not need it.
   statement {
     sid     = "AcmTagNew"
     effect  = "Allow"
@@ -540,15 +539,19 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
       "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
       "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
     ]
+    # Tested against ACM with a temporary role: while a certificate is being created, ACM treats the tags it is about to apply as the
+    # resource's tags, so "no Application tag yet" (Null) is refused. Requiring the resource tag to be this app's passes at creation
+    # and is refused on an existing certificate that has no such tag, so an untagged certificate cannot be claimed.
     condition {
-      test     = "StringEqualsIfExists"
-      variable = "aws:RequestTag/Application"
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Application"
       values   = [var.app_name]
     }
+    # ACM does supply the request tag (tested with the same temporary role), so the value being written is pinned as well.
     condition {
-      test     = "Null"
-      variable = "aws:ResourceTag/Application"
-      values   = ["true"]
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
     }
     condition {
       test     = "ForAllValues:StringEquals"
