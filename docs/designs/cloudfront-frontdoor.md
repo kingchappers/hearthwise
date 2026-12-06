@@ -166,7 +166,7 @@ S3 stores one `Cache-Control` per object, so the deploy sets it explicitly. `scr
 
 1.  **Add alongside.** Provider alias, bucket, origin access control, policies, function, distribution (default certificate), certificate, `APP_ORIGIN` on the API Lambda, deploy script, deploy-role statements, guard updates, alarms. The static Lambda, `$default` route and API custom domain stay. The deploy job uploads to S3. Check at `*.cloudfront.net`: the app loads, sign-in works, an invite link is correct, offline works after install, the smoke checks pass. Then add the validation CNAME and set `CDN_DOMAIN_READY=true`; the next deploy attaches the alias and certificate. Check with `curl --resolve` before touching DNS.
 2.  **Cutover, by hand.** Lower the CNAME's TTL a day ahead. Change `hearthwise.scgrid.xyz` to the CloudFront address. Watch the alarms and the `docs/MANUAL-CHECKS.md` items (including a real iPhone). Rollback: change the CNAME back. Keep this state for at least a week.
-3.  **Remove.** One later change, with `ALLOW_DESTRUCTIVE_DEPLOY=true` for that one deploy: delete the static Lambda, its role and log group, the `$default` route and integration, the Lambda permission, the API Gateway custom domain, mapping and certificate. The CloudFront validation CNAME stays in DNS permanently (ACM renewal needs it). `check-plan.mjs` and its tests, `CLAUDE.md`, `DEPLOYMENT.md`, `infra/README.md` and `docs/DECISIONS.md` are updated in this phase.
+3.  **Remove.** One later change, with `ALLOW_DESTRUCTIVE_DEPLOY=true` for that one deploy: delete the static Lambda, its role and log group, the `$default` route and integration, the Lambda permission, the API Gateway custom domain, mapping and certificate. The CloudFront validation CNAME stays in DNS permanently (ACM renewal needs it). `check-plan.mjs` and its tests, `CLAUDE.md`, `DEPLOYMENT.md` and `docs/DECISIONS.md` are updated in this phase.
 
 ## Alternatives Considered
 
@@ -312,7 +312,7 @@ S3 stores one `Cache-Control` per object, so the deploy sets it explicitly. `scr
 
 *   `docs/DECISIONS.md`: dated entry for the move, the Content-Security-Policy now on all default-behaviour responses, the tag-scoping caveat, the public `execute-api` address, and amendments to the certificate, accepted-risk and protected-resource entries.
 *   `CLAUDE.md`: the build line, the Static Lambda bullet, the plan-guard list.
-*   `DEPLOYMENT.md` and `infra/README.md`: the cutover runbook (numbered steps from "Phases"), `APP_DOMAIN` and `CDN_DOMAIN_READY`.
+*   `DEPLOYMENT.md` (there is no `infra/README.md`): the cutover runbook (numbered steps from "Phases"), `APP_DOMAIN` and `CDN_DOMAIN_READY`.
 *   `docs/MANUAL-CHECKS.md`: iPhone Safari check, `curl -I` checks, install and offline check, invite link check.
 *   `docs/designs/cloudfront-frontdoor.md`: the final form of this design.
 

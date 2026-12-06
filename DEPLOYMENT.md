@@ -53,7 +53,8 @@ In GitHub, Settings, Secrets and variables, Actions:
 | `VAPID_PUBLIC_KEY` | secret | set by the script above |
 | `ALERT_EMAIL` | variable | where sign-up alerts go (optional) |
 | `APP_DOMAIN` | variable | custom domain (optional). A variable, not a secret: the plan check protects it |
-| `ALLOW_DESTRUCTIVE_DEPLOY` | variable | leave unset. `true` lets one deploy delete the data table or domain |
+| `CDN_DOMAIN_READY` | variable | leave unset until the front door's certificate is issued (see "The front door" below), then `true` |
+| `ALLOW_DESTRUCTIVE_DEPLOY` | variable | leave unset. `true` lets one deploy delete the data table, domain, certificate, distribution or bucket |
 
 The deploy role's ARN (the `github_actions_role_arn` output of step 1) is written in `.github/workflows/yarnBuild.yml` (`role-to-assume`); check it matches your account.
 
@@ -80,6 +81,19 @@ curl -si -X PATCH "$(tofu output -raw api_endpoint)api/health" | head -5
 ```
 
 Expected: `401` or `404` with `content-type: application/json`.
+
+## The front door (CloudFront and S3)
+
+The app's files are served from a private S3 bucket through CloudFront, and `/api/*` goes on to API Gateway from the same hostname. Until the files are on it, a page load makes about 100 Lambda invocations and can be throttled (a `Service Unavailable` page). Design: [`docs/designs/cloudfront-frontdoor.md`](docs/designs/cloudfront-frontdoor.md).
+
+Before the first deploy, apply the deploy role's second policy by hand (`infra/initialSetup`, `tofu apply`). Then, in order:
+
+1. **Phase 1, add it.** Merge to `main`. The deploy creates the bucket, the distribution, the certificate and the alarms, uploads the site, and runs the live checks. The existing Lambda and API Gateway domain are untouched, and the site's address does not change. The apply waits for the distribution (5 to 15 minutes).
+2. **Look at it.** `tofu output distribution_domain` is its address. Open it on a computer and a phone: sign in, open an invite link, install and reload offline. The checks in [`docs/MANUAL-CHECKS.md`](docs/MANUAL-CHECKS.md) under "Front door" apply here.
+3. **Validate the certificate.** `tofu output cdn_validation_cname` gives a CNAME. Add it at your DNS provider and keep it there for good (renewal uses it). Wait until the certificate shows Issued in ACM in us-east-1 (`aws acm describe-certificate --region us-east-1`).
+4. **Put the hostname on it.** Set the repository variable `CDN_DOMAIN_READY` to `true` and deploy again. If the certificate is not issued yet, CloudFront refuses the change and nothing else is touched. Check with `curl --resolve $APP_DOMAIN:443:<an address of distribution_domain> https://$APP_DOMAIN/`.
+5. **Phase 2, switch.** A day ahead, lower the TTL of the `APP_DOMAIN` record. Then change that record to a CNAME to `tofu output cdn_cname_target`. Watch the alarms and run the phone checks. **To go back, change the record to its old value** (the API Gateway domain's target); the old setup is still there. Wait at least a week.
+6. **Phase 3, remove the old.** A later change deletes the static Lambda, its role and log group, the `$default` route, and the API Gateway custom domain, its mapping and its certificate. The plan check blocks that, so set the repository variable `ALLOW_DESTRUCTIVE_DEPLOY` to `true` for that one deploy and remove it afterwards.
 
 ## 6. Check it on real phones
 

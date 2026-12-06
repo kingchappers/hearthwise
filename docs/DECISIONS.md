@@ -389,3 +389,30 @@ The design is `docs/designs/phase-5-diy-projects.md`. The author decided the sco
 | Deploy credential | A Cloudflare API token limited to Pages edit on the project `hearthwise-demo`, used by hand for the first release. No workflow holds it. | The repository is public. A publishing workflow is a second change and needs its own decision here. |
 | CI | `.github/workflows/demoCheck.yml` runs on pull requests with no secret, no AWS role and no deploy | It catches drift, and `src/infra/__tests__/demoBuild.test.ts` pins that it stays that way |
 | Copying from Hoardwise | `scripts/check-demo-build.mjs`, `scripts/build-demo.cjs` and their tests are adapted from Hoardwise commit `b50544f`, with the sibling's names, API-spec check and `budget` names removed | The checks were already proven there |
+
+## CloudFront front door (2026-12-06)
+
+People saw `{"message":"Service Unavailable"}` on iOS, on some loads. Every file the app loads was a separate invocation of the static Lambda, and the account allows 10 concurrent Lambda executions (shared with the sibling apps). A page load asks for about 100 files at once, so some were throttled and API Gateway answered 503; 391 throttles in 7 days on the static Lambda, none on the API. Design: `docs/designs/cloudfront-frontdoor.md`. Built in three phases; this entry covers phase 1 (add the front door beside the Lambda).
+
+| Decision | What was done | Why |
+|----------|---------------|-----|
+| Files off Lambda | A private S3 bucket behind one CloudFront distribution; `/api/*` goes to API Gateway from the same distribution | The files need no code, and the browser keeps one origin so there is still no CORS |
+| App shell | A CloudFront Function on the bucket behaviour only (`infra/cdn/app-shell.js`), tested against the static handler's rules | A distribution-wide custom error response would also turn the API's real 403 and 404 into `index.html` with 200 |
+| A real 404 | The bucket policy grants the distribution `s3:ListBucket` as well as `s3:GetObject` | Without list permission S3 answers a missing file with 403 |
+| Certificate | A second certificate in us-east-1, never waited for: the alias and certificate go on only when the repository variable `CDN_DOMAIN_READY` is `true` | DNS is held outside AWS, and a wait for the validation record could outlast the deploy job |
+| One source for the policy | `scripts/build-static-handler.cjs` writes `build/csp-report-only.txt` with the same `buildCsp` the container uses; the headers policy reads it and refuses to plan without it | The inline-script hashes must match the built page, and they were already computed there |
+| Policy on every file | The report-only Content-Security-Policy is now sent on every file from the bucket, not only on the page | A response headers policy cannot be limited to HTML. In report-only mode it blocks nothing. |
+| Retention | Nothing is deleted at deploy time; a 30-day lifecycle rule removes files no deploy has written since, and every deploy writes every file again | Open tabs and installed service workers still ask for the previous hashed files |
+| Invite links | `APP_ORIGIN` is set on the API Lambda from `app_domain` | Behind CloudFront the Host the Lambda sees is API Gateway's, and `linkOrigin` would put it in an invite |
+| Client address | No change | The only reader of `sourceIp` is the container's local sign-in; the Lambda only logs it |
+| Plan guard | `aws_cloudfront_distribution` and `aws_s3_bucket` are protected types | Replacing either takes the site down until DNS and the upload are redone |
+| Alarms | CloudFront 5xx rate (a topic in us-east-1, because an alarm can only notify a topic in its own region), API Gateway 5xx, API Lambda throttles | There are no Lambda logs for a static-file failure any more |
+| Cutover | Phase 2 is a manual CNAME change, and the old Lambda and API Gateway domain stay until phase 3, so changing it back is the rollback | The earlier outage in this file came from deleting the domain with no way back |
+
+### Deploy role: what changed, and what could not be limited (2026-12-06)
+
+- **A second policy.** One managed IAM policy holds 6,144 characters and `hearthwise-github-actions-iam-policy` was at 6,111, so the front door's statements are `hearthwise-github-actions-frontdoor-policy`, attached to the same role. The certificate statements moved there too, so the first policy has room again (5,408). Both were applied by hand.
+- **Tagging cannot be used to claim a resource.** A review found that allowing `cloudfront:TagResource` or `acm:AddTagsToCertificate` under only a request-tag condition lets the role tag another app's distribution or certificate `Application = hearthwise` and then own it through the resource-tag statements. Creating is now separate from tagging: `CreateDistributionWithTags` and `acm:RequestCertificate` need the request tag, and tagging an existing resource needs the resource tag already and cannot change the `Application` key. The older eu-west-2 certificate statement had the same form and was fixed the same way. **Untested:** if `CreateDistributionWithTags` or `RequestCertificate` turns out to need the tagging action while creating, that apply fails and changes nothing.
+- **Known limit.** Cache policies, response headers policies and origin access controls cannot be tagged and their ARNs are generated, so the role can change another app's. They only shape caching and headers. **Follow-up:** after the first apply, narrow Update and Delete to the IDs that were created.
+- **Scoped by name or tag:** buckets named `hearthwise-site-*` (the state bucket is out of reach), functions `hearthwise-*`, alarms and topics `hearthwise-*` in two regions, distributions carrying `Application = hearthwise`. Distribution scoping by tag is unproven until the first apply, like the API Gateway note above.
+- **Open:** the public `execute-api` address stays reachable, because CloudFront needs it as the origin. Every route checks the sign-in token. A secret origin header would close it; not done.
