@@ -542,6 +542,8 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
     expect(tagNew).toContain('aws:RequestTag/Application');
     expect(tagNew).toContain('var.app_name');
     expect(tagNew).toMatch(/test\s+= "Null"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \["true"\]/);
+    // Only the keys this app sets, so the grant cannot write anything else onto a resource.
+    expect(tagNew).toMatch(/test\s+= "ForAllValues:StringEquals"\s+variable\s+= "aws:TagKeys"\s+values\s+= \["Application", "Environment", "ManagedBy"\]/);
   });
 
   it('changes, invalidates and deletes only distributions that carry the app tag', () => {
