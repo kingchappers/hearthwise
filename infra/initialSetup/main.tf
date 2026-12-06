@@ -693,9 +693,11 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   # with Application = <app_name> (CreateDistribution without tags is not allowed), and changed or invalidated only when it has it.
   # This is untested against a real apply (docs/DECISIONS.md); if a statement proves too narrow the apply fails and changes nothing.
   statement {
-    sid       = "CloudFrontDistributionCreateTagged"
-    effect    = "Allow"
-    actions   = ["cloudfront:CreateDistributionWithTags"]
+    sid    = "CloudFrontDistributionCreateTagged"
+    effect = "Allow"
+    # CreateDistributionWithTags authorizes cloudfront:CreateDistribution as well (found in the second deploy); CloudFront supplies the
+    # request tag to both (tested with a temporary role), so one strict condition covers them and an untagged create is impossible.
+    actions   = ["cloudfront:CreateDistributionWithTags", "cloudfront:CreateDistribution"]
     resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
     condition {
       test     = "StringEquals"
@@ -708,11 +710,11 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   # cloudfront:TagResource must not sit in the create statement above: with only a request-tag condition, the role could tag
   # another app's distribution "Application = <app_name>" and then own it through the resource-tag statement below.
   # If CreateDistributionWithTags turns out to need TagResource while creating, the first apply fails and nothing changes.
-  # Creating a distribution with tags needs cloudfront:TagResource as well. It is allowed only on a distribution that has no
-  # Application tag yet, and only with this app's tag keys (no aws:RequestTag condition, as for AcmTagNew; the value is pinned by
-  # CloudFrontDistributionCreateTagged), so a distribution another app has tagged can never be claimed. (An untagged
-  # distribution of another app could still be tagged: nothing in the account has one today. Recorded in docs/DECISIONS.md.)
-  # FOLLOW-UP: once the first apply has created and tagged the distribution, delete this statement; nothing after that needs it.
+  # Creating a distribution with tags needs cloudfront:TagResource as well. Tested with a temporary role: while a distribution is
+  # being created, CloudFront treats the tags it is about to apply as the resource's tags, so "no Application tag yet" (Null) is
+  # refused. Requiring the resource tag and the request tag to be this app's passes at creation and is refused on an existing
+  # distribution that has no such tag, so nothing untagged can be claimed. Only this app's tag keys can be written.
+  # FOLLOW-UP: once the first apply has created and tagged the distribution, this statement can go; nothing after that needs it.
   statement {
     sid       = "CloudFrontTagNew"
     effect    = "Allow"
@@ -720,13 +722,13 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
     resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
     condition {
       test     = "StringEquals"
-      variable = "aws:RequestTag/Application"
+      variable = "aws:ResourceTag/Application"
       values   = [var.app_name]
     }
     condition {
-      test     = "Null"
-      variable = "aws:ResourceTag/Application"
-      values   = ["true"]
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
     }
     condition {
       test     = "ForAllValues:StringEquals"

@@ -512,6 +512,18 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
     expect(deployPolicy).not.toMatch(/"cloudfront:CreateDistribution"/);
   });
 
+  // CreateDistributionWithTags also authorizes cloudfront:CreateDistribution (found in the second deploy). Tested with a temporary
+  // role: CloudFront does supply the request tag to that inner check, so it takes the same strict condition and an untagged create
+  // is impossible. There is no "if exists" form and no separate statement.
+  it('allows the CreateDistribution a tagged create runs only with the strict request-tag condition', () => {
+    const create = statement(setup, 'CloudFrontDistributionCreateTagged');
+    expect(create).toContain('cloudfront:CreateDistribution"');
+    expect(create).toContain('cloudfront:CreateDistributionWithTags');
+    expect(create).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
+    expect(setup).not.toContain('CloudFrontDistributionCreateInner');
+    expect(setup).not.toMatch(/StringEqualsIfExists[^}]*aws:RequestTag/);
+  });
+
   it('cannot adopt another app\'s distribution or certificate by tagging it', () => {
     for (const sid of ['CloudFrontDistributionCreateTagged', 'AcmRequestTagged']) {
       const create = statement(setup, sid);
@@ -542,19 +554,13 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
   ])('lets %s tag a resource only while it has no Application tag, and only with this app\'s keys', (sid, action) => {
     const tagNew = statement(setup, sid);
     expect(tagNew).toContain(action);
-    if (sid === 'AcmTagNew') {
-      // Tested against ACM with a temporary role (2026-12-06): while a certificate is being created ACM treats the tags it is about
-      // to apply as the resource's tags, so a Null condition on aws:ResourceTag is refused. Requiring the resource tag to equal this
-      // app's passes at creation and is refused on an existing certificate that has no tag, so nothing untagged can be claimed.
-      expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \[var.app_name\]/);
-      expect(tagNew).not.toContain('"Null"');
-      // ACM does supply the request tag (tested with the same temporary role), so the value being written is pinned too: the
-      // Application tag can only ever be set to this app's name.
-      expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
-    } else {
-      expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
-      expect(tagNew).toMatch(/test\s+= "Null"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \["true"\]/);
-    }
+    // Tested against both services with temporary roles (2026-12-06): while a resource is being created the tags about to be applied
+    // count as the resource's tags, so a Null condition on aws:ResourceTag is always refused. Requiring the resource tag to equal this
+    // app's passes at creation and is refused on an existing resource that has no tag, so nothing untagged can be claimed. Both
+    // services also supply the request tag, so the value being written is pinned too.
+    expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \[var.app_name\]/);
+    expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
+    expect(tagNew).not.toContain('"Null"');
     // Only the keys this app sets, so the grant cannot write anything else onto a resource.
     expect(tagNew).toMatch(/test\s+= "ForAllValues:StringEquals"\s+variable\s+= "aws:TagKeys"\s+values\s+= \["Application", "Environment", "ManagedBy"\]/);
   });
