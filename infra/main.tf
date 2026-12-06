@@ -15,6 +15,12 @@ provider "aws" {
   region = var.aws_region
 }
 
+# CloudFront takes its certificate, and publishes its metrics, in us-east-1 whatever region the app runs in.
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
+}
+
 # Every Lambda execution role is created under this boundary, which infra/initialSetup creates. The deploy role cannot create a
 # role without it.
 locals {

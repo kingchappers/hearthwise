@@ -15,6 +15,15 @@ variable "app_domain" {
   default     = ""
 }
 
+# False until the DNS record that validates the front door's certificate has been added and the certificate is issued. While it is
+# false the distribution has no alias and uses CloudFront's own certificate, so it can be checked at its *.cloudfront.net address.
+# Set from the repository variable CDN_DOMAIN_READY. Needs app_domain.
+variable "cdn_domain_ready" {
+  type        = bool
+  description = "Put app_domain and its certificate on the CloudFront distribution. Only after the certificate is validated."
+  default     = false
+}
+
 variable "app_name" {
   # No default (matches state_bucket): this names/tags every resource in the
   # stack. A generic placeholder default here would let a local `tofu plan`/`apply`
