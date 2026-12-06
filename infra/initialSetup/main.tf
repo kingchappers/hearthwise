@@ -547,6 +547,12 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
       variable = "aws:ResourceTag/Application"
       values   = [var.app_name]
     }
+    # ACM does supply the request tag (tested with the same temporary role), so the value being written is pinned as well.
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
+    }
     condition {
       test     = "ForAllValues:StringEquals"
       variable = "aws:TagKeys"

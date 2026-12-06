@@ -548,6 +548,9 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
       // app's passes at creation and is refused on an existing certificate that has no tag, so nothing untagged can be claimed.
       expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \[var.app_name\]/);
       expect(tagNew).not.toContain('"Null"');
+      // ACM does supply the request tag (tested with the same temporary role), so the value being written is pinned too: the
+      // Application tag can only ever be set to this app's name.
+      expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
     } else {
       expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
       expect(tagNew).toMatch(/test\s+= "Null"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \["true"\]/);
