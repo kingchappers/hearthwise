@@ -542,7 +542,10 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
   ])('lets %s tag a resource only while it has no Application tag, and only with this app\'s keys', (sid, action) => {
     const tagNew = statement(setup, sid);
     expect(tagNew).toContain(action);
-    expect(tagNew).not.toContain('aws:RequestTag/Application');
+    // ACM does not supply the request tag to its in-create check, so it is "if exists" there (absent passes, a different value is
+    // refused). CloudFront has no evidence of that, so it keeps the strict form.
+    const requestTag = sid === 'AcmTagNew' ? 'StringEqualsIfExists' : 'StringEquals';
+    expect(tagNew).toMatch(new RegExp(`test\\s+= "${requestTag}"\\s+variable\\s+= "aws:RequestTag/Application"\\s+values\\s+= \\[var.app_name\\]`));
     expect(tagNew).toMatch(/test\s+= "Null"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \["true"\]/);
     // Only the keys this app sets, so the grant cannot write anything else onto a resource.
     expect(tagNew).toMatch(/test\s+= "ForAllValues:StringEquals"\s+variable\s+= "aws:TagKeys"\s+values\s+= \["Application", "Environment", "ManagedBy"\]/);

@@ -541,6 +541,11 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
       "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
     ]
     condition {
+      test     = "StringEqualsIfExists"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
+    }
+    condition {
       test     = "Null"
       variable = "aws:ResourceTag/Application"
       values   = ["true"]
@@ -710,6 +715,11 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
     effect    = "Allow"
     actions   = ["cloudfront:TagResource"]
     resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
+    }
     condition {
       test     = "Null"
       variable = "aws:ResourceTag/Application"
