@@ -542,11 +542,16 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
   ])('lets %s tag a resource only while it has no Application tag, and only with this app\'s keys', (sid, action) => {
     const tagNew = statement(setup, sid);
     expect(tagNew).toContain(action);
-    // ACM does not supply the request tag to its in-create check, so it is "if exists" there (absent passes, a different value is
-    // refused). CloudFront has no evidence of that, so it keeps the strict form.
-    const requestTag = sid === 'AcmTagNew' ? 'StringEqualsIfExists' : 'StringEquals';
-    expect(tagNew).toMatch(new RegExp(`test\\s+= "${requestTag}"\\s+variable\\s+= "aws:RequestTag/Application"\\s+values\\s+= \\[var.app_name\\]`));
-    expect(tagNew).toMatch(/test\s+= "Null"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \["true"\]/);
+    if (sid === 'AcmTagNew') {
+      // Tested against ACM with a temporary role (2026-12-06): while a certificate is being created ACM treats the tags it is about
+      // to apply as the resource's tags, so a Null condition on aws:ResourceTag is refused. Requiring the resource tag to equal this
+      // app's passes at creation and is refused on an existing certificate that has no tag, so nothing untagged can be claimed.
+      expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \[var.app_name\]/);
+      expect(tagNew).not.toContain('"Null"');
+    } else {
+      expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
+      expect(tagNew).toMatch(/test\s+= "Null"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \["true"\]/);
+    }
     // Only the keys this app sets, so the grant cannot write anything else onto a resource.
     expect(tagNew).toMatch(/test\s+= "ForAllValues:StringEquals"\s+variable\s+= "aws:TagKeys"\s+values\s+= \["Application", "Environment", "ManagedBy"\]/);
   });
