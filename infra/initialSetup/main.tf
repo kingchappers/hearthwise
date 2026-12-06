@@ -693,28 +693,14 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   # with Application = <app_name> (CreateDistribution without tags is not allowed), and changed or invalidated only when it has it.
   # This is untested against a real apply (docs/DECISIONS.md); if a statement proves too narrow the apply fails and changes nothing.
   statement {
-    sid       = "CloudFrontDistributionCreateTagged"
-    effect    = "Allow"
-    actions   = ["cloudfront:CreateDistributionWithTags"]
+    sid    = "CloudFrontDistributionCreateTagged"
+    effect = "Allow"
+    # CreateDistributionWithTags authorizes cloudfront:CreateDistribution as well (found in the second deploy); CloudFront supplies the
+    # request tag to both (tested with a temporary role), so one strict condition covers them and an untagged create is impossible.
+    actions   = ["cloudfront:CreateDistributionWithTags", "cloudfront:CreateDistribution"]
     resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
     condition {
       test     = "StringEquals"
-      variable = "aws:RequestTag/Application"
-      values   = [var.app_name]
-    }
-  }
-
-  # CreateDistributionWithTags also authorizes cloudfront:CreateDistribution (found in the second deploy, confirmed with a
-  # temporary role). The request tag is required only if present, which is what lets the tagged call through; a different
-  # Application value is refused. A direct untagged CreateDistribution is therefore possible, but the role can neither change nor
-  # delete what it makes (those need the tag), and it cannot touch another app's distribution.
-  statement {
-    sid       = "CloudFrontDistributionCreateInner"
-    effect    = "Allow"
-    actions   = ["cloudfront:CreateDistribution"]
-    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
-    condition {
-      test     = "StringEqualsIfExists"
       variable = "aws:RequestTag/Application"
       values   = [var.app_name]
     }

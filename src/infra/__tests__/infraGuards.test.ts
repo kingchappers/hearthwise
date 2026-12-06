@@ -512,13 +512,16 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
     expect(deployPolicy).not.toMatch(/"cloudfront:CreateDistribution"/);
   });
 
-  // CreateDistributionWithTags also authorizes cloudfront:CreateDistribution (found in the second deploy and confirmed with a
-  // temporary role). Tested: with the request tag required only if present, the call passes authorization.
-  it('also allows the CreateDistribution a tagged create runs, refusing any other Application value', () => {
-    const inner = statement(setup, 'CloudFrontDistributionCreateInner');
-    expect(inner).toContain('cloudfront:CreateDistribution"');
-    expect(inner).not.toContain('CreateDistributionWithTags');
-    expect(inner).toMatch(/test\s+= "StringEqualsIfExists"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
+  // CreateDistributionWithTags also authorizes cloudfront:CreateDistribution (found in the second deploy). Tested with a temporary
+  // role: CloudFront does supply the request tag to that inner check, so it takes the same strict condition and an untagged create
+  // is impossible. There is no "if exists" form and no separate statement.
+  it('allows the CreateDistribution a tagged create runs only with the strict request-tag condition', () => {
+    const create = statement(setup, 'CloudFrontDistributionCreateTagged');
+    expect(create).toContain('cloudfront:CreateDistribution"');
+    expect(create).toContain('cloudfront:CreateDistributionWithTags');
+    expect(create).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
+    expect(setup).not.toContain('CloudFrontDistributionCreateInner');
+    expect(setup).not.toMatch(/StringEqualsIfExists[^}]*aws:RequestTag/);
   });
 
   it('cannot adopt another app\'s distribution or certificate by tagging it', () => {
