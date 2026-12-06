@@ -3,6 +3,7 @@ import {
   cacheControlFor,
   contentTypeFor,
   INVALIDATION_PATHS,
+  planPrune,
   planUploads,
   runSmokeChecks,
   type SmokeFetch,
@@ -103,6 +104,38 @@ describe('planUploads', () => {
 
   it('turns Windows separators into S3 keys', () => {
     expect(planUploads(['assets\\a.js', 'index.html']).map(entry => entry.key)).toEqual(['assets/a.js', 'index.html']);
+  });
+});
+
+describe('planPrune', () => {
+  const NOW = Date.parse('2026-12-31T00:00:00Z');
+  const DAY = 24 * 60 * 60 * 1000;
+  const aged = (key: string, days: number): { key: string; lastModified: string } => ({ key, lastModified: new Date(NOW - days * DAY).toISOString() });
+  const current = ['index.html', 'assets/new-1.js'];
+
+  it('removes a file the current build no longer has once it is older than 30 days', () => {
+    expect(planPrune([aged('assets/old-1.js', 31)], current, NOW)).toEqual(['assets/old-1.js']);
+  });
+
+  it('keeps an old build\'s file for 30 days, because open tabs and installed service workers still ask for it', () => {
+    expect(planPrune([aged('assets/old-1.js', 29), aged('assets/old-2.js', 1)], current, NOW)).toEqual([]);
+  });
+
+  it('never removes a file the current build has, however old, so a site nobody has deployed to for months stays up', () => {
+    expect(planPrune([aged('index.html', 400), aged('assets/new-1.js', 400)], current, NOW)).toEqual([]);
+  });
+
+  it('removes nothing at all when the current build is empty, so a broken build cannot empty the bucket', () => {
+    expect(planPrune([aged('assets/old-1.js', 400), aged('index.html', 400)], [], NOW)).toEqual([]);
+  });
+
+  it('removes only the old files that are not current, from a mixed list', () => {
+    const existing = [aged('index.html', 400), aged('assets/new-1.js', 2), aged('assets/old-1.js', 90), aged('assets/old-2.js', 5)];
+    expect(planPrune(existing, current, NOW)).toEqual(['assets/old-1.js']);
+  });
+
+  it('does not remove a file whose age it cannot read', () => {
+    expect(planPrune([{ key: 'assets/odd.js', lastModified: 'not a date' }], current, NOW)).toEqual([]);
   });
 });
 

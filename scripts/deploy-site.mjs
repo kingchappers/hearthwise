@@ -5,8 +5,9 @@
 //      hashed assets first and index.html last, so no page is live before the files it loads;
 //   2. clears CloudFront's copies (one path, "/*", which counts as one of the 1,000 free paths a month);
 //   3. checks the live site against the rules the app relies on, and exits 1 if one fails.
-// Nothing is deleted from the bucket: open tabs and installed service workers still ask for the previous version's hashed files,
-// and the bucket's lifecycle rule removes files that no deploy has written for 30 days (every deploy writes every file again).
+// A deploy never deletes what the last one needed: open tabs and installed service workers still ask for the previous version's
+// hashed files. Once the live checks pass it removes files the current build does not have that are over 30 days old (planPrune).
+// There is no age rule on the bucket itself: that would delete the live site after a month with no deploy.
 //
 // The bucket, distribution and address come from `tofu output`, never from the command line, so a mistyped name cannot send the
 // app to another bucket. Only the pure parts are tested (src/infra/__tests__/deploySite.test.ts); the AWS calls are plain CLI calls.
@@ -70,6 +71,24 @@ export function planUploads(files) {
     .filter(key => !NOT_UPLOADED.has(key))
     .sort((a, b) => uploadGroup(a) - uploadGroup(b) || (a < b ? -1 : a > b ? 1 : 0))
     .map(key => ({ key, cacheControl: cacheControlFor(key), contentType: contentTypeFor(key) }));
+}
+
+const PRUNE_AFTER_DAYS = 30;
+
+// Which stored files to delete: those the current build does not have, once they are older than 30 days. Open tabs and installed
+// service workers still ask for the previous version's hashed files, so those are kept for a month. A file the current build has is
+// never deleted, however old, so a site that nobody has deployed to for months stays up. An empty current build deletes nothing,
+// so a broken build cannot empty the bucket. A date that cannot be read counts as not old.
+export function planPrune(existing, currentKeys, now) {
+  if (currentKeys.length === 0) return [];
+  const current = new Set(currentKeys);
+  const cutoff = now - PRUNE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+  return existing
+    .filter(({ key, lastModified }) => {
+      const modified = Date.parse(lastModified);
+      return !current.has(key) && Number.isFinite(modified) && modified < cutoff;
+    })
+    .map(({ key }) => key);
 }
 
 const SECURITY_HEADERS = {
@@ -212,6 +231,12 @@ async function main() {
   const results = await runSmokeChecks(async path => fetch(`https://${domain}${path}`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }), { assetPath });
   for (const result of results) console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.name}${result.ok ? '' : `: ${result.detail}`}`);
   if (results.some(result => !result.ok)) process.exit(1);
+
+  // Only after the live site has passed its checks, so a bad deploy never also removes what a rollback would need.
+  const listing = aws(['s3api', 'list-objects-v2', '--bucket', bucket, '--query', 'Contents[].{key:Key,lastModified:LastModified}', '--output', 'json']);
+  const stale = planPrune(JSON.parse(listing) ?? [], uploads.map(entry => entry.key), Date.now());
+  for (const key of stale) aws(['s3', 'rm', `s3://${bucket}/${key}`, '--only-show-errors']);
+  console.log(`Removed ${stale.length} files from builds older than ${PRUNE_AFTER_DAYS} days`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

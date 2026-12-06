@@ -98,6 +98,29 @@ resource "aws_cloudwatch_metric_alarm" "api_throttles" {
   }
 }
 
+# The static Lambda is what was being throttled, and it serves the site until the front door takes over (phase 2) and is removed
+# (phase 3). Delete this alarm with it.
+resource "aws_cloudwatch_metric_alarm" "static_throttles" {
+  alarm_name          = "${var.app_name}-static-throttled"
+  alarm_description   = "The static file Lambda was throttled: people may see Service Unavailable"
+  namespace           = "AWS/Lambda"
+  metric_name         = "Throttles"
+  dimensions          = { FunctionName = aws_lambda_function.app.function_name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+
+  tags = {
+    Environment = var.environment
+    ManagedBy   = "OpenTofu"
+    Application = var.app_name
+  }
+}
+
 # CloudFront publishes its metrics in us-east-1, and an alarm can only notify a topic in its own region, so this one has a topic
 # there. It mails the same address.
 resource "aws_sns_topic" "alerts_cdn" {

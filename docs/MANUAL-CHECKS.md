@@ -121,7 +121,8 @@ Run these at the distribution's own address first (`tofu output distribution_dom
 - [ ] On an iPhone, in Safari and one other iOS browser, open the app ten times in a row, some after clearing the site's data. No `Service Unavailable` page appears.
 - [ ] `curl -sI https://<address>/` shows `x-content-type-options`, `x-frame-options`, `strict-transport-security`, `referrer-policy` and `content-security-policy-report-only`, and `cache-control: no-cache`. `curl -sI https://<address>/assets/<any file>` shows `immutable`.
 - [ ] Open a deep link (`/join`, a project) in a fresh tab: the app opens. `curl -s -o /dev/null -w '%{http_code}' https://<address>/assets/nothing.js` is 404, and `.../api/nothing` is JSON, not the app.
-- [ ] Create an invite and open the link on a second phone: the link names the app's hostname, never an `execute-api` address.
+- [ ] **After the hostname is switched, not at the distribution address.** Create an invite and open the link on a second phone: the link names the app's hostname, never an `execute-api` address. (At the distribution address a link names the app's hostname, which still points at the old site until the switch.)
+- [ ] At the distribution address, sign-in needs that address in the Auth0 application's Allowed Callback, Logout and Web Origins (`DEPLOYMENT.md`, "The front door", step 2).
 - [ ] Install the app, turn on airplane mode, and reload: it opens. Then publish a new version, reload twice with signal, and see the new version without clearing anything.
 - [ ] Sign in and out, and make a change from each person, on the distribution address: the API answers as before, including a PATCH (a task edit).
 - [ ] In CloudWatch, the static Lambda's invocations fall to zero after the switch, and `hearthwise-cdn-5xx`, `hearthwise-api-5xx` and `hearthwise-api-throttled` stay quiet for a week before the old Lambda is removed.

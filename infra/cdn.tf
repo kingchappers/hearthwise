@@ -64,21 +64,16 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "site" {
   }
 }
 
-# A deploy writes every file again (scripts/deploy-site.mjs), so a file a current build still uses is never older than its last
-# deploy. A file from a build nobody has deployed for 30 days is removed. Open tabs and installed service workers keep asking for
-# their old hashed files until then.
+# Files are NOT expired by age here: that would delete the live site after a month with no deploy. Old builds' files are removed by
+# the deploy itself (scripts/deploy-site.mjs, planPrune), which keeps the current build's files whatever their age.
 resource "aws_s3_bucket_lifecycle_configuration" "site" {
   bucket = aws_s3_bucket.site.id
 
   rule {
-    id     = "expire-old-files"
+    id     = "abort-stalled-uploads"
     status = "Enabled"
 
     filter {}
-
-    expiration {
-      days = 30
-    }
 
     abort_incomplete_multipart_upload {
       days_after_initiation = 1

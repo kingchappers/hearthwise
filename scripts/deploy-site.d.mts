@@ -6,4 +6,6 @@ export const INVALIDATION_PATHS: readonly string[];
 export function cacheControlFor(key: string): string;
 export function contentTypeFor(key: string): string;
 export function planUploads(files: readonly string[]): UploadEntry[];
+export interface StoredObject { key: string; lastModified: string }
+export function planPrune(existing: readonly StoredObject[], currentKeys: readonly string[], now: number): string[];
 export function runSmokeChecks(get: SmokeFetch, options: { assetPath: string }): Promise<SmokeResult[]>;

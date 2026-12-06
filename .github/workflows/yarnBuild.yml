@@ -132,8 +132,9 @@ jobs:
       # The app's custom hostname, from the repository variable APP_DOMAIN. Empty until set: the app is then reached at the API Gateway URL.
       TF_VAR_app_domain: ${{ vars.APP_DOMAIN }}
       # "true" once the DNS record that validates the front door's certificate is in place and the certificate is issued, from the
-      # repository variable CDN_DOMAIN_READY. Empty until then: the distribution has no alias and is reached at its cloudfront.net address.
-      TF_VAR_cdn_domain_ready: ${{ vars.CDN_DOMAIN_READY }}
+      # repository variable CDN_DOMAIN_READY. Until then the distribution has no alias and is reached at its cloudfront.net address.
+      # An unset variable is an empty string, which OpenTofu rejects for a bool, so unset means "false".
+      TF_VAR_cdn_domain_ready: ${{ vars.CDN_DOMAIN_READY || 'false' }}
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
 

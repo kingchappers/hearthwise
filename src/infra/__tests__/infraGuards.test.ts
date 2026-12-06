@@ -308,7 +308,8 @@ describe('the CI workflow', () => {
   });
 
   it('reads whether the front door certificate is ready from a repository variable, not a secret', () => {
-    expect(workflow).toContain('TF_VAR_cdn_domain_ready: ${{ vars.CDN_DOMAIN_READY }}');
+    // An unset repository variable is an empty string, and OpenTofu rejects an empty value for a bool. Unset must mean false.
+    expect(workflow).toContain("TF_VAR_cdn_domain_ready: ${{ vars.CDN_DOMAIN_READY || 'false' }}");
   });
 
   it('uploads the site only after the apply, with a step of its own that gets no Auth0 or push secrets', () => {
@@ -364,8 +365,11 @@ describe('the CloudFront front door (infra)', () => {
     expect(policy).not.toMatch(/"\*"/);
   });
 
-  it('expires old files after 30 days, since every deploy writes every file again', () => {
-    expect(block(cdn, 'resource "aws_s3_bucket_lifecycle_configuration" "site"')).toMatch(/days\s+= 30/);
+  it('never expires files by age, because that would delete the live site after a month with no deploy', () => {
+    const lifecycle = block(cdn, 'resource "aws_s3_bucket_lifecycle_configuration" "site"');
+    expect(lifecycle).not.toContain('expiration');
+    expect(lifecycle).not.toContain('noncurrent_version_expiration');
+    expect(lifecycle).toContain('abort_incomplete_multipart_upload');
   });
 
   it('tags the distribution with the app name, which the deploy role\'s permissions depend on', () => {
@@ -456,6 +460,10 @@ describe('the CloudFront front door (infra)', () => {
     expect(alerts).toContain('Throttles');
     expect(alerts).toMatch(/aws_cloudwatch_metric_alarm" "[a-z_]+" \{[\s\S]*?"\$\{var\.app_name\}-/);
   });
+
+  it('also alarms on the static Lambda being throttled, which is what caused the outage and stays live until it is removed', () => {
+    expect(read('alerts.tf')).toMatch(/aws_cloudwatch_metric_alarm" "static_throttles"[\s\S]*?aws_lambda_function\.app\.function_name/);
+  });
 });
 
 describe('the CloudFront front door permissions (infra/initialSetup)', () => {
@@ -520,6 +528,20 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
     expect(acm).toContain('acm:AddTagsToCertificate');
     expect(acm).toContain('aws:ResourceTag/Application');
     expect(acm).toContain('ForAllValues:StringNotEquals');
+  });
+
+  // Creating with tags needs the tagging action as well (CreateDistributionWithTags needs cloudfront:TagResource, and
+  // RequestCertificate needs acm:AddTagsToCertificate). So tagging is allowed on a resource that has no Application tag yet, and
+  // only to set this app's. A resource another app has tagged can never be claimed.
+  it.each([
+    ['CloudFrontTagNew', 'cloudfront:TagResource'],
+    ['AcmTagNew', 'acm:AddTagsToCertificate'],
+  ])('lets %s tag a resource only while it has no Application tag, and only with this app\'s', (sid, action) => {
+    const tagNew = statement(setup, sid);
+    expect(tagNew).toContain(action);
+    expect(tagNew).toContain('aws:RequestTag/Application');
+    expect(tagNew).toContain('var.app_name');
+    expect(tagNew).toMatch(/test\s+= "Null"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \["true"\]/);
   });
 
   it('changes, invalidates and deletes only distributions that carry the app tag', () => {

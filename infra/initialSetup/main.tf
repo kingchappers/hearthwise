@@ -528,6 +528,28 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   # out of the request statement above for the same reason as cloudfront:TagResource: with only a request-tag condition, the role
   # could tag another app's certificate "Application = <app_name>" and then own it. If RequestCertificate turns out to need
   # AddTagsToCertificate while creating, the apply that makes a certificate fails and nothing is changed.
+  # RequestCertificate with tags needs acm:AddTagsToCertificate as well: allowed only on a certificate with no Application tag yet,
+  # and only to set this app's. Same reasoning and same limit as CloudFrontTagNew.
+  statement {
+    sid     = "AcmTagNew"
+    effect  = "Allow"
+    actions = ["acm:AddTagsToCertificate"]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
+    }
+    condition {
+      test     = "Null"
+      variable = "aws:ResourceTag/Application"
+      values   = ["true"]
+    }
+  }
+
   statement {
     sid     = "AcmTagOwned"
     effect  = "Allow"
@@ -676,6 +698,26 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   # cloudfront:TagResource must not sit in the create statement above: with only a request-tag condition, the role could tag
   # another app's distribution "Application = <app_name>" and then own it through the resource-tag statement below.
   # If CreateDistributionWithTags turns out to need TagResource while creating, the first apply fails and nothing changes.
+  # Creating a distribution with tags needs cloudfront:TagResource as well. It is allowed only on a distribution that has no
+  # Application tag yet, and only to set this app's, so a distribution another app has tagged can never be claimed. (An untagged
+  # distribution of another app could still be tagged: nothing in the account has one today. Recorded in docs/DECISIONS.md.)
+  statement {
+    sid       = "CloudFrontTagNew"
+    effect    = "Allow"
+    actions   = ["cloudfront:TagResource"]
+    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
+    }
+    condition {
+      test     = "Null"
+      variable = "aws:ResourceTag/Application"
+      values   = ["true"]
+    }
+  }
+
   statement {
     sid       = "CloudFrontTagOwned"
     effect    = "Allow"

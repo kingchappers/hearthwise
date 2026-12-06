@@ -45,7 +45,7 @@ A quota increase to 1,001 is requested and pending. It should stop the 503s, but
 
 *   **Is the plan guard enough?** Proposed: add `aws_s3_bucket` and `aws_cloudfront_distribution` to `check-plan.mjs`'s protected types, with the same one-deploy override. Confirm during phase 1.
 *   **Tag scoping of CloudFront and S3 permissions.** It cannot be proven until a real apply (the same caveat `docs/DECISIONS.md` records for other services). Phase 1 includes a deliberate first apply to find out; if a statement is too narrow, the apply fails and nothing is changed.
-*   **Is a 30-day retention of old hashed files long enough?** It covers a tab left open for weeks. Change the lifecycle rule if a longer tail is wanted.
+*   **Is a 30-day retention of old hashed files long enough?** It covers a tab left open for weeks. Change `PRUNE_AFTER_DAYS` in `scripts/deploy-site.mjs` if a longer tail is wanted.
 
 ## Critical User Journeys (CUJs)
 
@@ -139,7 +139,7 @@ S3 stores one `Cache-Control` per object, so the deploy sets it explicitly. `scr
 `index.js` (the compiled Lambda handler) and `csp.json` are not uploaded. `.js`, `.json`, `.svg` and `.webmanifest` get explicit content types.
 
 *   **Order.** Everything under `assets/` first, then the rest, then one invalidation of `/*` (one path, inside the free 1,000 a month), then `aws cloudfront wait invalidation-completed`.
-*   **No deletion at deploy time.** Open tabs and installed service workers still ask for old hashed files. A lifecycle rule expires objects 30 days after they were last written. The deploy re-uploads every file each time (the folder is a few megabytes), so a file still in use never ages out, and only files from builds nobody has deployed for 30 days do.
+*   **Old files are kept for 30 days, and the live build is never aged out.** Open tabs and installed service workers still ask for old hashed files. After the live checks pass, the deploy deletes files that the current build does not have and that are over 30 days old (`planPrune`). It never deletes a file the current build has, whatever its age, and deletes nothing if the current build is empty. There is deliberately no age rule on the bucket: an expiry rule would delete the live site after a month with no deploy (found in review).
 *   **Smoke check after upload.** `deploy-site.mjs` ends with checks against the live address: HTML has the headers and the Content-Security-Policy, a deep link returns 200 HTML, `/assets/<missing>.js` returns 404, `/api/nope` returns JSON 404, `config.json` is `no-cache` and contains no private key.
 
 ### Deploy role
@@ -233,7 +233,7 @@ S3 stores one `Cache-Control` per object, so the deploy sets it explicitly. `scr
 #### 1. `infra/cdn.tf` (Create)
 
 *   **Type / Scope**: OpenTofu.
-*   **Proposed Changes**: `aws_s3_bucket` (`hearthwise-site-<account suffix>`, tagged), `aws_s3_bucket_public_access_block` (all four on), server-side encryption, `aws_s3_bucket_lifecycle_configuration` (expire after 30 days), `aws_s3_bucket_policy` (`s3:GetObject` and `s3:ListBucket` for the distribution only, `aws:SourceArn` condition). `aws_cloudfront_origin_access_control`. Cache policy (min 0, default 0, max one year, compression). `aws_cloudfront_response_headers_policy` with the four headers and the Report-Only policy from `local.csp`, with the non-empty `precondition`. `aws_cloudfront_function` (app shell, `cloudfront-js-2.0`, source in `infra/cdn/app-shell.js`). `aws_cloudfront_distribution` with the two origins and behaviours described above, `price_class = "PriceClass_100"`, alias and certificate chosen by `var.cdn_domain_ready`. Outputs: `site_bucket`, `distribution_id`, `distribution_domain`, `cdn_validation_cname`.
+*   **Proposed Changes**: `aws_s3_bucket` (`hearthwise-site-<account suffix>`, tagged), `aws_s3_bucket_public_access_block` (all four on), server-side encryption, `aws_s3_bucket_lifecycle_configuration` (abort stalled uploads only; no age expiry), `aws_s3_bucket_policy` (`s3:GetObject` and `s3:ListBucket` for the distribution only, `aws:SourceArn` condition). `aws_cloudfront_origin_access_control`. Cache policy (min 0, default 0, max one year, compression). `aws_cloudfront_response_headers_policy` with the four headers and the Report-Only policy from `local.csp`, with the non-empty `precondition`. `aws_cloudfront_function` (app shell, `cloudfront-js-2.0`, source in `infra/cdn/app-shell.js`). `aws_cloudfront_distribution` with the two origins and behaviours described above, `price_class = "PriceClass_100"`, alias and certificate chosen by `var.cdn_domain_ready`. Outputs: `site_bucket`, `distribution_id`, `distribution_domain`, `cdn_validation_cname`.
 
 #### 2. `infra/cdn/app-shell.js` (Create)
 
