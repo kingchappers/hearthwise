@@ -147,8 +147,12 @@ S3 stores one `Cache-Control` per object, so the deploy sets it explicitly. `scr
 `infra/initialSetup` (applied by hand once) gains narrowly scoped statements:
 
 *   **S3**, on the one bucket and its objects, by name (`hearthwise-site-*`): create, configure (policy, public-access block, lifecycle, encryption, tagging) and put and list objects. A bucket policy is the one S3 action that can widen access, so a guard test asserts the public-access block exists in the same stack.
-*   **CloudFront**: create and update distributions, origin access controls, cache, origin-request and response-headers policies, and functions, constrained by `aws:RequestTag/Application` on create and `aws:ResourceTag/Application` on change. CloudFront resource names are generated, so tags are the only handle. `CreateInvalidation` is on distributions carrying the tag. This scoping is unproven until the first apply; recorded in `docs/DECISIONS.md`.
-*   **ACM** in `us-east-1`: the existing tag-conditioned statements are extended to that region.
+*   **CloudFront distributions**: created only with `CreateDistributionWithTags` and `aws:RequestTag/Application = hearthwise`; updated, invalidated and deleted only when the distribution carries that tag. Distribution ARNs are generated, so tags are the only handle. This scoping is unproven until the first apply; recorded in `docs/DECISIONS.md`.
+*   **CloudFront functions** are scoped by name (`function/hearthwise-*`), the one CloudFront resource whose ARN has a name.
+*   **Known limit**: cache policies, response headers policies and origin access controls cannot be tagged and their ARNs are generated, so the role can change another app's. They only shape caching and headers. Recorded in `docs/DECISIONS.md`.
+*   **ACM and SNS** in `us-east-1`: the certificate rules and the topic rule are repeated for that region (CloudFront needs its certificate there, and an alarm can only notify a topic in its own region).
+*   **CloudWatch alarms** named `hearthwise-*` in both regions.
+*   **Second policy.** One IAM managed policy holds 6,144 characters and the first is at 6,111, so these statements are a second policy (`hearthwise-github-actions-frontdoor-policy`) attached to the same role. Checked with a saved plan: 4,572 characters.
 *   Nothing like `s3:*` or `cloudfront:*`. Nothing that touches a bucket or distribution without the app's name or tag.
 
 `src/infra/__tests__/infraGuards.test.ts` gets new cases: no wildcard S3 or CloudFront actions, tag conditions present, new resource names start with `hearthwise`, the bucket has a public-access block, no distribution or bucket resource in `infra/initialSetup`.

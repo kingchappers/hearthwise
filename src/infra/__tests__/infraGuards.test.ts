@@ -307,3 +307,80 @@ describe('the CI workflow', () => {
     expect(workflow).toContain('TF_VAR_app_domain: ${{ vars.APP_DOMAIN }}');
   });
 });
+
+describe('the CloudFront front door permissions (infra/initialSetup)', () => {
+  const setup = read('initialSetup', 'main.tf');
+  const deployPolicy = setup.slice(
+    setup.indexOf('data "aws_iam_policy_document" "github_iam_policy_document"'),
+    setup.indexOf('resource "aws_iam_policy" "github_actions_iam_policy"'),
+  );
+
+  it('limits S3 writes to buckets named after the app, never the shared state bucket', () => {
+    const site = statement(setup, 'SiteBucketManagement');
+    expect(site).toContain('arn:aws:s3:::${var.app_name}-site-*');
+    expect(site).not.toMatch(/s3:\*/);
+    expect(site).not.toMatch(/resources\s*=\s*\["\*"\]/);
+    expect(site).not.toContain('terraform_state');
+  });
+
+  it('can make a bucket policy only on those buckets, so it cannot open another bucket', () => {
+    const site = statement(setup, 'SiteBucketManagement');
+    expect(site).toContain('s3:PutBucketPolicy');
+    expect(site).toContain('s3:PutBucketPublicAccessBlock');
+    expect(setup.replace(site, '')).not.toContain('"s3:PutBucketPolicy"');
+  });
+
+  it('keeps the front door statements in a second policy attached to the deploy role, because one policy holds 6,144 characters', () => {
+    const frontDoor = setup.slice(
+      setup.indexOf('data "aws_iam_policy_document" "github_frontdoor_policy_document"'),
+      setup.indexOf('resource "aws_iam_policy" "github_actions_frontdoor_policy"'),
+    );
+    for (const sid of ['SiteBucketManagement', 'CloudFrontDistributionCreateTagged', 'CloudWatchAlarmManagement']) {
+      expect(frontDoor).toContain(`"${sid}"`);
+      expect(deployPolicy).not.toContain(`"${sid}"`);
+    }
+    expect(setup).toMatch(/aws_iam_role_policy_attachment" "github_actions_frontdoor_policy_attach" \{\s+role\s+= aws_iam_role\.github_actions_role\.name/);
+  });
+
+  it('never allows every CloudFront action', () => {
+    expect(deployPolicy).not.toMatch(/"cloudfront:\*"/);
+  });
+
+  it('creates a distribution only with the Application tag set to this app', () => {
+    const create = statement(setup, 'CloudFrontDistributionCreateTagged');
+    expect(create).toContain('cloudfront:CreateDistributionWithTags');
+    expect(create).toContain('aws:RequestTag/Application');
+    expect(create).toContain('var.app_name');
+    expect(deployPolicy).not.toMatch(/"cloudfront:CreateDistribution"/);
+  });
+
+  it('changes, invalidates and deletes only distributions that carry the app tag', () => {
+    const change = statement(setup, 'CloudFrontDistributionChangeTagged');
+    for (const action of ['cloudfront:UpdateDistribution', 'cloudfront:DeleteDistribution', 'cloudfront:CreateInvalidation']) {
+      expect(change).toContain(action);
+    }
+    expect(change).toContain('aws:ResourceTag/Application');
+  });
+
+  it('scopes CloudFront functions by name, and states the known limit for the policies that have no name to scope by', () => {
+    expect(statement(setup, 'CloudFrontFunctionManagement')).toContain('function/${var.app_name}-*');
+    expect(setup).toContain('KNOWN LIMIT: cache policy, response headers policy and origin access control ARNs carry generated IDs');
+  });
+
+  it('extends the certificate and topic permissions to us-east-1, where CloudFront needs them', () => {
+    for (const sid of ['AcmReadUsEast1', 'AcmRequestTaggedUsEast1', 'AcmChangeTaggedUsEast1', 'SnsTopicManagementUsEast1']) {
+      expect(statement(setup, sid)).toContain('arn:aws:');
+      expect(statement(setup, sid)).toContain(':us-east-1:');
+    }
+    expect(statement(setup, 'AcmRequestTaggedUsEast1')).toContain('aws:RequestTag/Application');
+    expect(statement(setup, 'AcmChangeTaggedUsEast1')).toContain('aws:ResourceTag/Application');
+    expect(statement(setup, 'SnsTopicManagementUsEast1')).toContain('${var.app_name}-*');
+  });
+
+  it('lets the deploy role manage alarms named after the app and nothing else', () => {
+    const alarms = statement(setup, 'CloudWatchAlarmManagement');
+    expect(alarms).toContain('alarm:${var.app_name}-*');
+    expect(alarms).toContain('us-east-1');
+    expect(alarms).not.toMatch(/cloudwatch:\*/);
+  });
+});
