@@ -548,17 +548,34 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   }
 
   statement {
-    sid    = "AcmRequestTaggedUsEast1"
-    effect = "Allow"
-    actions = [
-      "acm:RequestCertificate",
-      "acm:AddTagsToCertificate",
-    ]
+    sid       = "AcmRequestTaggedUsEast1"
+    effect    = "Allow"
+    actions   = ["acm:RequestCertificate"]
     resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
     condition {
       test     = "StringEquals"
       variable = "aws:RequestTag/Application"
       values   = [var.app_name]
+    }
+  }
+
+  # Adding tags to an existing certificate needs the app's tag already, and cannot change that tag. AddTagsToCertificate is kept
+  # out of the request statement above for the same reason as cloudfront:TagResource: it would let the role claim another
+  # app's certificate. The eu-west-2 statements in the first policy still carry the older form (see docs/DECISIONS.md).
+  statement {
+    sid       = "AcmTagOwnedUsEast1"
+    effect    = "Allow"
+    actions   = ["acm:AddTagsToCertificate"]
+    resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Application"
+      values   = [var.app_name]
+    }
+    condition {
+      test     = "ForAllValues:StringNotEquals"
+      variable = "aws:TagKeys"
+      values   = ["Application"]
     }
   }
 
@@ -674,12 +691,33 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   statement {
     sid       = "CloudFrontDistributionCreateTagged"
     effect    = "Allow"
-    actions   = ["cloudfront:CreateDistributionWithTags", "cloudfront:TagResource"]
+    actions   = ["cloudfront:CreateDistributionWithTags"]
     resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
     condition {
       test     = "StringEquals"
       variable = "aws:RequestTag/Application"
       values   = [var.app_name]
+    }
+  }
+
+  # Tagging an existing distribution is allowed only when it already carries this app's tag, and never to change that tag.
+  # cloudfront:TagResource must not sit in the create statement above: with only a request-tag condition, the role could tag
+  # another app's distribution "Application = <app_name>" and then own it through the resource-tag statement below.
+  # If CreateDistributionWithTags turns out to need TagResource while creating, the first apply fails and nothing changes.
+  statement {
+    sid       = "CloudFrontTagOwned"
+    effect    = "Allow"
+    actions   = ["cloudfront:TagResource"]
+    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Application"
+      values   = [var.app_name]
+    }
+    condition {
+      test     = "ForAllValues:StringNotEquals"
+      variable = "aws:TagKeys"
+      values   = ["Application"]
     }
   }
 
@@ -718,7 +756,8 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
 
   # KNOWN LIMIT: cache policy, response headers policy and origin access control ARNs carry generated IDs and cannot be tagged,
   # so these actions cannot be scoped to this app's. The deploy role can therefore change another app's policies in the account.
-  # They only shape caching and headers; nothing here can read data or open a bucket.
+  # They only shape caching and headers; nothing here can read data or open a bucket. FOLLOW-UP: once the first apply has created
+  # this app's policies and access control, narrow Update and Delete to those IDs (Create stays, since it names nothing yet).
   statement {
     sid    = "CloudFrontSupportingResources"
     effect = "Allow"

@@ -354,6 +354,23 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
     expect(deployPolicy).not.toMatch(/"cloudfront:CreateDistribution"/);
   });
 
+  it('cannot adopt another app\'s distribution or certificate by tagging it', () => {
+    for (const sid of ['CloudFrontDistributionCreateTagged', 'AcmRequestTaggedUsEast1']) {
+      const create = statement(setup, sid);
+      expect(create).not.toContain('cloudfront:TagResource');
+      expect(create).not.toContain('acm:AddTagsToCertificate');
+    }
+    const cloudfront = statement(setup, 'CloudFrontTagOwned');
+    expect(cloudfront).toContain('cloudfront:TagResource');
+    expect(cloudfront).toContain('aws:ResourceTag/Application');
+    expect(cloudfront).toContain('ForAllValues:StringNotEquals');
+    expect(cloudfront).toContain('aws:TagKeys');
+    const acm = statement(setup, 'AcmTagOwnedUsEast1');
+    expect(acm).toContain('acm:AddTagsToCertificate');
+    expect(acm).toContain('aws:ResourceTag/Application');
+    expect(acm).toContain('ForAllValues:StringNotEquals');
+  });
+
   it('changes, invalidates and deletes only distributions that carry the app tag', () => {
     const change = statement(setup, 'CloudFrontDistributionChangeTagged');
     for (const action of ['cloudfront:UpdateDistribution', 'cloudfront:DeleteDistribution', 'cloudfront:CreateInvalidation']) {
