@@ -532,15 +532,20 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
 
   // Creating with tags needs the tagging action as well (CreateDistributionWithTags needs cloudfront:TagResource, and
   // RequestCertificate needs acm:AddTagsToCertificate). So tagging is allowed on a resource that has no Application tag yet, and
-  // only to set this app's. A resource another app has tagged can never be claimed.
+  // only with this app's keys. A resource another app has tagged can never be claimed. There is deliberately NO aws:RequestTag
+  // condition: the first deploy showed ACM does not supply request-tag context to the tagging check it runs inside
+  // RequestCertificate, so a StringEquals on it never matches and the create is refused. The tag itself is still pinned by the
+  // create statements (AcmRequestTagged, CloudFrontDistributionCreateTagged), which do carry the request-tag condition.
   it.each([
     ['CloudFrontTagNew', 'cloudfront:TagResource'],
     ['AcmTagNew', 'acm:AddTagsToCertificate'],
-  ])('lets %s tag a resource only while it has no Application tag, and only with this app\'s', (sid, action) => {
+  ])('lets %s tag a resource only while it has no Application tag, and only with this app\'s keys', (sid, action) => {
     const tagNew = statement(setup, sid);
     expect(tagNew).toContain(action);
-    expect(tagNew).toContain('aws:RequestTag/Application');
-    expect(tagNew).toContain('var.app_name');
+    // ACM does not supply the request tag to its in-create check, so it is "if exists" there (absent passes, a different value is
+    // refused). CloudFront has no evidence of that, so it keeps the strict form.
+    const requestTag = sid === 'AcmTagNew' ? 'StringEqualsIfExists' : 'StringEquals';
+    expect(tagNew).toMatch(new RegExp(`test\\s+= "${requestTag}"\\s+variable\\s+= "aws:RequestTag/Application"\\s+values\\s+= \\[var.app_name\\]`));
     expect(tagNew).toMatch(/test\s+= "Null"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \["true"\]/);
     // Only the keys this app sets, so the grant cannot write anything else onto a resource.
     expect(tagNew).toMatch(/test\s+= "ForAllValues:StringEquals"\s+variable\s+= "aws:TagKeys"\s+values\s+= \["Application", "Environment", "ManagedBy"\]/);
