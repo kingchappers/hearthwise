@@ -131,6 +131,10 @@ jobs:
       TF_VAR_vapid_public_key: ${{ secrets.VAPID_PUBLIC_KEY }}
       # The app's custom hostname, from the repository variable APP_DOMAIN. Empty until set: the app is then reached at the API Gateway URL.
       TF_VAR_app_domain: ${{ vars.APP_DOMAIN }}
+      # "true" once the DNS record that validates the front door's certificate is in place and the certificate is issued, from the
+      # repository variable CDN_DOMAIN_READY. Until then the distribution has no alias and is reached at its cloudfront.net address.
+      # An unset variable is an empty string, which OpenTofu rejects for a bool, so unset means "false".
+      TF_VAR_cdn_domain_ready: ${{ vars.CDN_DOMAIN_READY || 'false' }}
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
 
@@ -170,10 +174,18 @@ jobs:
         TF_IN_AUTOMATION: 'true'
         # Set to "true" for one deliberate deploy that must delete or replace those resources (for example moving to a new domain).
         ALLOW_DESTRUCTIVE_DEPLOY: ${{ vars.ALLOW_DESTRUCTIVE_DEPLOY }}
-      timeout-minutes: 15
+      # The apply waits for a new CloudFront distribution to finish deploying, which takes 5 to 15 minutes the first time.
+      timeout-minutes: 30
       run: |
         tofu init -backend-config=backend.hcl
         tofu plan -out=tfplan
         tofu show -json tfplan > plan.json
         node ../scripts/check-plan.mjs plan.json
         tofu apply -auto-approve tfplan
+
+    # Puts the built app into the front door's bucket, clears CloudFront, and checks the live site (headers, deep link, 404, API,
+    # config). The bucket and distribution come from `tofu output`. It runs after the apply, so the bucket exists, and it fails the
+    # deploy if a check fails. The job's credentials are the deploy role's; this step reads no secret.
+    - name: Upload the site and check it
+      timeout-minutes: 15
+      run: node scripts/deploy-site.mjs

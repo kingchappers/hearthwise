@@ -37,6 +37,17 @@ describe('checkPlan', () => {
     ]);
   });
 
+  it('protects the front door: its distribution (the site\'s address in front of the app) and the bucket that holds the app', () => {
+    expect(PROTECTED_TYPES).toContain('aws_cloudfront_distribution');
+    expect(PROTECTED_TYPES).toContain('aws_s3_bucket');
+    const removed = plan(
+      ['aws_cloudfront_distribution', 'aws_cloudfront_distribution.site', ['delete']],
+      ['aws_s3_bucket', 'aws_s3_bucket.site', ['delete', 'create']],
+      ['aws_s3_bucket_policy', 'aws_s3_bucket_policy.site', ['delete', 'create']],
+    );
+    expect(checkPlan(removed, {}).blocked).toEqual(['aws_cloudfront_distribution.site', 'aws_s3_bucket.site']);
+  });
+
   it('lets a deletion of something that is easy to recreate through', () => {
     const result = checkPlan(plan(['aws_lambda_permission', 'aws_lambda_permission.api_gateway', ['delete', 'create']]), {});
     expect(result.ok).toBe(true);

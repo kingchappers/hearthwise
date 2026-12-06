@@ -8,7 +8,7 @@ const rootFiles = readdirSync(INFRA).filter(name => name.endsWith('.tf'));
 
 // The block of a `statement { ... }` whose sid matches, so a rule is checked on the statement it belongs to.
 function statement(source: string, sid: string): string {
-  const start = source.indexOf(`sid       = "${sid}"`) >= 0 ? source.indexOf(`sid       = "${sid}"`) : source.indexOf(`sid    = "${sid}"`);
+  const start = source.search(new RegExp(`sid\\s*=\\s*"${sid}"`));
   if (start < 0) throw new Error(`no statement with sid ${sid}`);
   const open = source.lastIndexOf('statement {', start);
   const next = source.indexOf('\n  statement {', start);
@@ -305,5 +305,285 @@ describe('the CI workflow', () => {
 
   it('reads the custom domain from a repository variable, which the plan check protects', () => {
     expect(workflow).toContain('TF_VAR_app_domain: ${{ vars.APP_DOMAIN }}');
+  });
+
+  it('reads whether the front door certificate is ready from a repository variable, not a secret', () => {
+    // An unset repository variable is an empty string, and OpenTofu rejects an empty value for a bool. Unset must mean false.
+    expect(workflow).toContain("TF_VAR_cdn_domain_ready: ${{ vars.CDN_DOMAIN_READY || 'false' }}");
+  });
+
+  it('uploads the site only after the apply, with a step of its own that gets no Auth0 or push secrets', () => {
+    const apply = workflow.indexOf('tofu apply -auto-approve tfplan');
+    const upload = workflow.indexOf('node scripts/deploy-site.mjs');
+    expect(apply).toBeGreaterThan(-1);
+    expect(upload).toBeGreaterThan(apply);
+    const step = workflow.slice(workflow.lastIndexOf('\n    - name:', upload), upload + 80);
+    expect(step).not.toContain('secrets.');
+  });
+
+  it('builds the site before it plans, because the plan reads the policy file the build writes', () => {
+    const deploy = workflow.slice(workflow.indexOf('\n  deploy:'));
+    expect(deploy.indexOf('yarn run build')).toBeGreaterThan(-1);
+    expect(deploy.indexOf('yarn run build')).toBeLessThan(deploy.indexOf('tofu plan'));
+  });
+});
+
+describe('the CloudFront front door (infra)', () => {
+  // Comments explain what is deliberately absent ("no custom_error_response"), so the rules are checked against the code alone.
+  const withoutComments = (source: string): string => source.split('\n').filter(line => !line.trim().startsWith('#')).join('\n');
+  const cdn = withoutComments(read('cdn.tf'));
+  const domain = withoutComments(read('domain.tf'));
+  const apiLambda = read('api-lambda.tf');
+  const main = read('main.tf');
+  const variables = read('variables.tf');
+
+  // The text of one block, from its opening line to the first line that closes it at the same indent.
+  function block(source: string, opening: string): string {
+    const start = source.indexOf(opening);
+    if (start < 0) throw new Error(`no block starting ${opening}`);
+    const lineStart = source.lastIndexOf('\n', start) + 1;
+    const indent = source.slice(lineStart, start).match(/^\s*/)?.[0] ?? '';
+    const end = source.indexOf(`\n${indent}}`, start);
+    return source.slice(start, end + 1 + indent.length + 1);
+  }
+
+  it('names the bucket after the app and keeps it private', () => {
+    expect(block(cdn, 'resource "aws_s3_bucket" "site"')).toContain('"${var.app_name}-site-');
+    const access = block(cdn, 'resource "aws_s3_bucket_public_access_block" "site"');
+    for (const setting of ['block_public_acls', 'block_public_policy', 'ignore_public_acls', 'restrict_public_buckets']) {
+      expect(access).toMatch(new RegExp(`${setting}\\s+= true`));
+    }
+  });
+
+  it('lets only this distribution read the bucket, and lets it list so a missing file is a 404 and not a 403', () => {
+    const policy = block(cdn, 'data "aws_iam_policy_document" "site_bucket"');
+    expect(policy).toContain('cloudfront.amazonaws.com');
+    expect(policy).toContain('AWS:SourceArn');
+    expect(policy).toContain('aws_cloudfront_distribution.site.arn');
+    expect(policy).toContain('s3:GetObject');
+    expect(policy).toContain('s3:ListBucket');
+    expect(policy).not.toMatch(/"\*"/);
+  });
+
+  it('never expires files by age, because that would delete the live site after a month with no deploy', () => {
+    const lifecycle = block(cdn, 'resource "aws_s3_bucket_lifecycle_configuration" "site"');
+    expect(lifecycle).not.toContain('expiration');
+    expect(lifecycle).not.toContain('noncurrent_version_expiration');
+    expect(lifecycle).toContain('abort_incomplete_multipart_upload');
+  });
+
+  it('tags the distribution with the app name, which the deploy role\'s permissions depend on', () => {
+    expect(block(cdn, 'resource "aws_cloudfront_distribution" "site"')).toMatch(/Application\s+= var\.app_name/);
+  });
+
+  it('sends /api/* to API Gateway with every method, no caching, and nothing that rewrites an error', () => {
+    const distribution = block(cdn, 'resource "aws_cloudfront_distribution" "site"');
+    const api = block(distribution, 'ordered_cache_behavior');
+    expect(api).toContain('path_pattern');
+    expect(api).toContain('"/api/*"');
+    for (const method of ['DELETE', 'GET', 'HEAD', 'OPTIONS', 'PATCH', 'POST', 'PUT']) expect(api).toContain(`"${method}"`);
+    expect(api).toContain('local.caching_disabled_policy_id');
+    expect(api).toContain('local.all_viewer_except_host_policy_id');
+    expect(distribution).not.toContain('custom_error_response');
+    expect(api).not.toContain('function_association');
+  });
+
+  it('serves everything else from the bucket, over https only, through the app shell function and the headers policy', () => {
+    const distribution = block(cdn, 'resource "aws_cloudfront_distribution" "site"');
+    const site = block(distribution, 'default_cache_behavior');
+    expect(site).toContain('redirect-to-https');
+    expect(site).toContain('viewer-request');
+    expect(site).toContain('aws_cloudfront_function.app_shell.arn');
+    expect(site).toContain('aws_cloudfront_response_headers_policy.site.id');
+    expect(site).toMatch(/allowed_methods\s+= \["GET", "HEAD"\]/);
+  });
+
+  it('reaches API Gateway over https only, with a read timeout that matches the API Lambda', () => {
+    const distribution = block(cdn, 'resource "aws_cloudfront_distribution" "site"');
+    expect(distribution).toContain('https-only');
+    expect(distribution).toContain('origin_read_timeout');
+    expect(distribution).toContain('aws_apigatewayv2_api.app.api_endpoint');
+  });
+
+  it('keeps the four security headers and the report-only policy that the static handler sent', () => {
+    const headers = block(cdn, 'resource "aws_cloudfront_response_headers_policy" "site"');
+    for (const setting of ['content_type_options', 'frame_options', 'strict_transport_security', 'referrer_policy']) expect(headers).toContain(setting);
+    expect(headers).toContain('DENY');
+    expect(headers).toMatch(/access_control_max_age_sec\s+= 31536000/);
+    expect(headers).toMatch(/include_subdomains\s+= true/);
+    expect(headers).toContain('strict-origin-when-cross-origin');
+    expect(headers).toContain('Content-Security-Policy-Report-Only');
+    expect(headers).toContain('local.csp');
+  });
+
+  it('refuses to plan without the policy the build writes, instead of sending an empty header', () => {
+    expect(cdn).toContain('build/csp-report-only.txt');
+    expect(block(cdn, 'resource "aws_cloudfront_response_headers_policy" "site"')).toContain('precondition');
+  });
+
+  it('honours each file\'s own Cache-Control, so index.html stays fresh and hashed files stay immutable', () => {
+    const cache = block(cdn, 'resource "aws_cloudfront_cache_policy" "site"');
+    expect(cache).toMatch(/min_ttl\s+= 0/);
+    expect(cache).toMatch(/default_ttl\s+= 0/);
+  });
+
+  it('puts the alias and certificate on only when the DNS record has been added', () => {
+    const distribution = block(cdn, 'resource "aws_cloudfront_distribution" "site"');
+    expect(distribution).toContain('var.cdn_domain_ready');
+    expect(distribution).toContain('aws_acm_certificate.cdn');
+    expect(variables).toMatch(/variable "cdn_domain_ready"[\s\S]*?default\s+= false/);
+  });
+
+  it('makes the certificate in us-east-1, tagged for the deploy role, and never waits for DNS', () => {
+    expect(block(domain, 'resource "aws_acm_certificate" "cdn"')).toContain('provider');
+    expect(block(domain, 'resource "aws_acm_certificate" "cdn"')).toContain('aws.us_east_1');
+    expect(block(domain, 'resource "aws_acm_certificate" "cdn"')).toMatch(/Application\s+= var\.app_name/);
+    expect(domain).not.toContain('aws_acm_certificate_validation');
+    expect(main).toMatch(/provider "aws" \{\s+alias\s+= "us_east_1"\s+region\s+= "us-east-1"/);
+  });
+
+  it('hands the API Lambda the app\'s own address, so invite links do not name the gateway', () => {
+    expect(apiLambda).toContain('APP_ORIGIN');
+    expect(apiLambda).toContain('https://${var.app_domain}');
+  });
+
+  it('puts the deploy script\'s three outputs where it reads them', () => {
+    for (const output of ['site_bucket', 'distribution_id', 'distribution_domain']) expect(cdn).toContain(`output "${output}"`);
+  });
+
+  it('alarms on CloudFront and API errors, to topics in the alarm\'s own region', () => {
+    const alerts = read('alerts.tf');
+    expect(alerts).toContain('AWS/CloudFront');
+    expect(alerts).toContain('5xxErrorRate');
+    expect(alerts).toContain('aws.us_east_1');
+    expect(alerts).toContain('AWS/ApiGateway');
+    expect(alerts).toContain('Throttles');
+    expect(alerts).toMatch(/aws_cloudwatch_metric_alarm" "[a-z_]+" \{[\s\S]*?"\$\{var\.app_name\}-/);
+  });
+
+  it('also alarms on the static Lambda being throttled, which is what caused the outage and stays live until it is removed', () => {
+    expect(read('alerts.tf')).toMatch(/aws_cloudwatch_metric_alarm" "static_throttles"[\s\S]*?aws_lambda_function\.app\.function_name/);
+  });
+});
+
+describe('the CloudFront front door permissions (infra/initialSetup)', () => {
+  const setup = read('initialSetup', 'main.tf');
+  const deployPolicy = setup.slice(
+    setup.indexOf('data "aws_iam_policy_document" "github_iam_policy_document"'),
+    setup.indexOf('resource "aws_iam_policy" "github_actions_iam_policy"'),
+  );
+
+  it('limits S3 writes to buckets named after the app, never the shared state bucket', () => {
+    const site = statement(setup, 'SiteBucketManagement');
+    expect(site).toContain('arn:aws:s3:::${var.app_name}-site-*');
+    expect(site).not.toMatch(/s3:\*/);
+    expect(site).not.toMatch(/resources\s*=\s*\["\*"\]/);
+    expect(site).not.toContain('terraform_state');
+  });
+
+  it('can make a bucket policy only on those buckets, so it cannot open another bucket', () => {
+    const site = statement(setup, 'SiteBucketManagement');
+    expect(site).toContain('s3:PutBucketPolicy');
+    expect(site).toContain('s3:PutBucketPublicAccessBlock');
+    expect(setup.replace(site, '')).not.toContain('"s3:PutBucketPolicy"');
+  });
+
+  it('keeps the front door statements in a second policy attached to the deploy role, because one policy holds 6,144 characters', () => {
+    const frontDoor = setup.slice(
+      setup.indexOf('data "aws_iam_policy_document" "github_frontdoor_policy_document"'),
+      setup.indexOf('resource "aws_iam_policy" "github_actions_frontdoor_policy"'),
+    );
+    for (const sid of ['SiteBucketManagement', 'CloudFrontDistributionCreateTagged', 'CloudWatchAlarmManagement']) {
+      expect(frontDoor).toContain(`"${sid}"`);
+      expect(deployPolicy).not.toContain(`"${sid}"`);
+    }
+    expect(setup).toMatch(/aws_iam_role_policy_attachment" "github_actions_frontdoor_policy_attach" \{\s+role\s+= aws_iam_role\.github_actions_role\.name/);
+  });
+
+  it('never allows every CloudFront action', () => {
+    expect(deployPolicy).not.toMatch(/"cloudfront:\*"/);
+  });
+
+  it('creates a distribution only with the Application tag set to this app', () => {
+    const create = statement(setup, 'CloudFrontDistributionCreateTagged');
+    expect(create).toContain('cloudfront:CreateDistributionWithTags');
+    expect(create).toContain('aws:RequestTag/Application');
+    expect(create).toContain('var.app_name');
+    expect(deployPolicy).not.toMatch(/"cloudfront:CreateDistribution"/);
+  });
+
+  it('cannot adopt another app\'s distribution or certificate by tagging it', () => {
+    for (const sid of ['CloudFrontDistributionCreateTagged', 'AcmRequestTagged']) {
+      const create = statement(setup, sid);
+      expect(create).not.toContain('cloudfront:TagResource');
+      expect(create).not.toContain('acm:AddTagsToCertificate');
+    }
+    expect(deployPolicy).not.toContain('acm:AddTagsToCertificate');
+    const cloudfront = statement(setup, 'CloudFrontTagOwned');
+    expect(cloudfront).toContain('cloudfront:TagResource');
+    expect(cloudfront).toContain('aws:ResourceTag/Application');
+    expect(cloudfront).toContain('ForAllValues:StringNotEquals');
+    expect(cloudfront).toContain('aws:TagKeys');
+    const acm = statement(setup, 'AcmTagOwned');
+    expect(acm).toContain('acm:AddTagsToCertificate');
+    expect(acm).toContain('aws:ResourceTag/Application');
+    expect(acm).toContain('ForAllValues:StringNotEquals');
+  });
+
+  // Creating with tags needs the tagging action as well (CreateDistributionWithTags needs cloudfront:TagResource, and
+  // RequestCertificate needs acm:AddTagsToCertificate). So tagging is allowed on a resource that has no Application tag yet, and
+  // only to set this app's. A resource another app has tagged can never be claimed.
+  it.each([
+    ['CloudFrontTagNew', 'cloudfront:TagResource'],
+    ['AcmTagNew', 'acm:AddTagsToCertificate'],
+  ])('lets %s tag a resource only while it has no Application tag, and only with this app\'s', (sid, action) => {
+    const tagNew = statement(setup, sid);
+    expect(tagNew).toContain(action);
+    expect(tagNew).toContain('aws:RequestTag/Application');
+    expect(tagNew).toContain('var.app_name');
+    expect(tagNew).toMatch(/test\s+= "Null"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \["true"\]/);
+    // Only the keys this app sets, so the grant cannot write anything else onto a resource.
+    expect(tagNew).toMatch(/test\s+= "ForAllValues:StringEquals"\s+variable\s+= "aws:TagKeys"\s+values\s+= \["Application", "Environment", "ManagedBy"\]/);
+  });
+
+  it('changes, invalidates and deletes only distributions that carry the app tag', () => {
+    const change = statement(setup, 'CloudFrontDistributionChangeTagged');
+    for (const action of ['cloudfront:UpdateDistribution', 'cloudfront:DeleteDistribution', 'cloudfront:CreateInvalidation']) {
+      expect(change).toContain(action);
+    }
+    expect(change).toContain('aws:ResourceTag/Application');
+  });
+
+  it('scopes CloudFront functions by name, and states the known limit for the policies that have no name to scope by', () => {
+    expect(statement(setup, 'CloudFrontFunctionManagement')).toContain('function/${var.app_name}-*');
+    expect(setup).toContain('KNOWN LIMIT: cache policy, response headers policy and origin access control ARNs carry generated IDs');
+  });
+
+  it('covers certificates in both regions, since CloudFront needs its certificate in us-east-1', () => {
+    for (const sid of ['AcmRead', 'AcmRequestTagged', 'AcmTagOwned', 'AcmChangeTagged']) {
+      const acm = statement(setup, sid);
+      expect(acm).toContain('arn:aws:acm:${var.aws_region}:');
+      expect(acm).toContain('arn:aws:acm:us-east-1:');
+    }
+    expect(statement(setup, 'AcmRequestTagged')).toContain('aws:RequestTag/Application');
+    expect(statement(setup, 'AcmChangeTagged')).toContain('aws:ResourceTag/Application');
+  });
+
+  it('keeps every certificate statement in the second policy, with none left in the first', () => {
+    for (const sid of ['AcmRead', 'AcmRequestTagged', 'AcmTagOwned', 'AcmChangeTagged']) {
+      expect(deployPolicy).not.toContain(`"${sid}"`);
+    }
+  });
+
+  it('manages topics in us-east-1 for the CloudFront alarm, named after the app', () => {
+    expect(statement(setup, 'SnsTopicManagementUsEast1')).toContain(':us-east-1:');
+    expect(statement(setup, 'SnsTopicManagementUsEast1')).toContain('${var.app_name}-*');
+  });
+
+  it('lets the deploy role manage alarms named after the app and nothing else', () => {
+    const alarms = statement(setup, 'CloudWatchAlarmManagement');
+    expect(alarms).toContain('alarm:${var.app_name}-*');
+    expect(alarms).toContain('us-east-1');
+    expect(alarms).not.toMatch(/cloudwatch:\*/);
   });
 });

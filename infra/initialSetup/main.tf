@@ -456,56 +456,13 @@ data "aws_iam_policy_document" "github_iam_policy_document" {
     resources = ["*"]
   }
 
-  # ACM certificates for the optional custom domain. Certificate ARNs carry generated IDs, so they cannot be scoped by name:
-  # reading is allowed on every certificate (the provider must read what it manages), but anything that creates or changes
-  # one needs the Application tag set to this app's name (infra/lambda.tf tags its certificate that way).
-  statement {
-    sid    = "AcmRead"
-    effect = "Allow"
-    actions = [
-      "acm:DescribeCertificate",
-      "acm:GetCertificate",
-      "acm:ListTagsForCertificate",
-    ]
-    resources = ["arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*"]
-  }
-
+  # ACM: listing cannot name a resource. Reading, requesting, tagging and deleting certificates are in the front door policy below
+  # (this policy is at the 6,144 character limit), in both regions.
   statement {
     sid       = "AcmList"
     effect    = "Allow"
     actions   = ["acm:ListCertificates"]
     resources = ["*"]
-  }
-
-  statement {
-    sid    = "AcmRequestTagged"
-    effect = "Allow"
-    actions = [
-      "acm:RequestCertificate",
-      "acm:AddTagsToCertificate",
-    ]
-    resources = ["arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestTag/Application"
-      values   = [var.app_name]
-    }
-  }
-
-  statement {
-    sid    = "AcmChangeTagged"
-    effect = "Allow"
-    actions = [
-      "acm:DeleteCertificate",
-      "acm:RemoveTagsFromCertificate",
-      "acm:UpdateCertificateOptions",
-    ]
-    resources = ["arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "aws:ResourceTag/Application"
-      values   = [var.app_name]
-    }
   }
 }
 
@@ -524,6 +481,371 @@ resource "aws_iam_policy" "github_actions_iam_policy" {
 resource "aws_iam_role_policy_attachment" "github_actions_role_policy_attach" {
   role       = aws_iam_role.github_actions_role.name
   policy_arn = aws_iam_policy.github_actions_iam_policy.arn
+}
+
+# ============================================================================
+# IAM Policy for the CloudFront front door (S3 bucket, distribution, alarms)
+#
+# A second managed policy on the same role. One managed policy holds at most 6,144 characters, and the first is close to that.
+# It is subject to the same rules: nothing here can change the deploy role, and the role cannot edit either policy.
+# ============================================================================
+
+data "aws_iam_policy_document" "github_frontdoor_policy_document" {
+  # ACM certificates, in the app's region (the API Gateway custom domain) and in us-east-1 (CloudFront only accepts a certificate
+  # from there). Certificate ARNs carry generated IDs, so they cannot be scoped by name: reading is allowed on every certificate
+  # (the provider must read what it manages), but anything that creates or changes one needs the Application tag set to this
+  # app's name.
+  statement {
+    sid    = "AcmRead"
+    effect = "Allow"
+    actions = [
+      "acm:DescribeCertificate",
+      "acm:GetCertificate",
+      "acm:ListTagsForCertificate",
+    ]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
+  }
+
+  statement {
+    sid     = "AcmRequestTagged"
+    effect  = "Allow"
+    actions = ["acm:RequestCertificate"]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
+    }
+  }
+
+  # Adding tags to an existing certificate needs the app's tag already, and cannot change that tag. AddTagsToCertificate is kept
+  # out of the request statement above for the same reason as cloudfront:TagResource: with only a request-tag condition, the role
+  # could tag another app's certificate "Application = <app_name>" and then own it. If RequestCertificate turns out to need
+  # AddTagsToCertificate while creating, the apply that makes a certificate fails and nothing is changed.
+  # RequestCertificate with tags needs acm:AddTagsToCertificate as well: allowed only on a certificate with no Application tag yet,
+  # and only to set this app's. Same reasoning and same limit as CloudFrontTagNew.
+  # FOLLOW-UP: once the certificate in us-east-1 exists and is tagged, delete this statement; renewals and edits do not need it.
+  statement {
+    sid     = "AcmTagNew"
+    effect  = "Allow"
+    actions = ["acm:AddTagsToCertificate"]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
+    }
+    condition {
+      test     = "Null"
+      variable = "aws:ResourceTag/Application"
+      values   = ["true"]
+    }
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = ["Application", "Environment", "ManagedBy"]
+    }
+  }
+
+  statement {
+    sid     = "AcmTagOwned"
+    effect  = "Allow"
+    actions = ["acm:AddTagsToCertificate"]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Application"
+      values   = [var.app_name]
+    }
+    condition {
+      test     = "ForAllValues:StringNotEquals"
+      variable = "aws:TagKeys"
+      values   = ["Application"]
+    }
+  }
+
+  statement {
+    sid    = "AcmChangeTagged"
+    effect = "Allow"
+    actions = [
+      "acm:DeleteCertificate",
+      "acm:RemoveTagsFromCertificate",
+      "acm:UpdateCertificateOptions",
+    ]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Application"
+      values   = [var.app_name]
+    }
+  }
+
+  # An alarm can only notify a topic in its own region, so the CloudFront alarm (CloudFront metrics are in us-east-1) needs a
+  # topic there. Same scope as the first policy's topic statement: topics named after the app.
+  statement {
+    sid    = "SnsTopicManagementUsEast1"
+    effect = "Allow"
+    actions = [
+      "sns:CreateTopic",
+      "sns:DeleteTopic",
+      "sns:GetTopicAttributes",
+      "sns:SetTopicAttributes",
+      "sns:ListTagsForResource",
+      "sns:TagResource",
+      "sns:UntagResource",
+      "sns:Subscribe",
+      "sns:Unsubscribe",
+      "sns:GetSubscriptionAttributes",
+      "sns:SetSubscriptionAttributes",
+    ]
+    resources = ["arn:aws:sns:us-east-1:${local.account_id}:${var.app_name}-*"]
+  }
+
+  # CloudWatch alarms for the CloudFront and API error rates. Scoped to alarms named after the app. CloudFront publishes its
+  # metrics in us-east-1, so its alarm lives there.
+  statement {
+    sid    = "CloudWatchAlarmManagement"
+    effect = "Allow"
+    actions = [
+      "cloudwatch:PutMetricAlarm",
+      "cloudwatch:DeleteAlarms",
+      "cloudwatch:ListTagsForResource",
+      "cloudwatch:TagResource",
+      "cloudwatch:UntagResource",
+    ]
+    resources = [
+      "arn:aws:cloudwatch:${var.aws_region}:${local.account_id}:alarm:${var.app_name}-*",
+      "arn:aws:cloudwatch:us-east-1:${local.account_id}:alarm:${var.app_name}-*",
+    ]
+  }
+
+  # DescribeAlarms cannot be limited to a resource.
+  statement {
+    sid       = "CloudWatchAlarmList"
+    effect    = "Allow"
+    actions   = ["cloudwatch:DescribeAlarms"]
+    resources = ["*"]
+  }
+
+  # The front door's bucket. Named "<app_name>-site-<suffix>", and only buckets with that prefix can be touched, so the shared
+  # state bucket and the other app's buckets are out of reach. s3:PutBucketPolicy is the one action here that can widen access:
+  # it is limited to these buckets, and infra/cdn.tf puts a public access block on the bucket in the same apply.
+  statement {
+    sid    = "SiteBucketManagement"
+    effect = "Allow"
+    actions = [
+      "s3:CreateBucket",
+      "s3:DeleteBucket",
+      "s3:ListBucket",
+      "s3:GetBucketLocation",
+      "s3:GetBucketPolicy",
+      "s3:PutBucketPolicy",
+      "s3:DeleteBucketPolicy",
+      "s3:GetBucketPublicAccessBlock",
+      "s3:PutBucketPublicAccessBlock",
+      "s3:GetEncryptionConfiguration",
+      "s3:PutEncryptionConfiguration",
+      "s3:GetLifecycleConfiguration",
+      "s3:PutLifecycleConfiguration",
+      "s3:GetBucketOwnershipControls",
+      "s3:PutBucketOwnershipControls",
+      "s3:GetBucketTagging",
+      "s3:PutBucketTagging",
+      "s3:GetBucketVersioning",
+      "s3:GetBucketAcl",
+      "s3:GetBucketCORS",
+      "s3:GetBucketWebsite",
+      "s3:GetBucketLogging",
+      "s3:GetAccelerateConfiguration",
+      "s3:GetBucketRequestPayment",
+      "s3:GetBucketObjectLockConfiguration",
+      "s3:GetReplicationConfiguration",
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+    ]
+    resources = [
+      "arn:aws:s3:::${var.app_name}-site-*",
+      "arn:aws:s3:::${var.app_name}-site-*/*",
+    ]
+  }
+
+  # CloudFront. Distribution ARNs carry generated IDs, so the app's tag is the only handle: a distribution can be created only
+  # with Application = <app_name> (CreateDistribution without tags is not allowed), and changed or invalidated only when it has it.
+  # This is untested against a real apply (docs/DECISIONS.md); if a statement proves too narrow the apply fails and changes nothing.
+  statement {
+    sid       = "CloudFrontDistributionCreateTagged"
+    effect    = "Allow"
+    actions   = ["cloudfront:CreateDistributionWithTags"]
+    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
+    }
+  }
+
+  # Tagging an existing distribution is allowed only when it already carries this app's tag, and never to change that tag.
+  # cloudfront:TagResource must not sit in the create statement above: with only a request-tag condition, the role could tag
+  # another app's distribution "Application = <app_name>" and then own it through the resource-tag statement below.
+  # If CreateDistributionWithTags turns out to need TagResource while creating, the first apply fails and nothing changes.
+  # Creating a distribution with tags needs cloudfront:TagResource as well. It is allowed only on a distribution that has no
+  # Application tag yet, and only to set this app's, so a distribution another app has tagged can never be claimed. (An untagged
+  # distribution of another app could still be tagged: nothing in the account has one today. Recorded in docs/DECISIONS.md.)
+  # FOLLOW-UP: once the first apply has created and tagged the distribution, delete this statement; nothing after that needs it.
+  statement {
+    sid       = "CloudFrontTagNew"
+    effect    = "Allow"
+    actions   = ["cloudfront:TagResource"]
+    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Application"
+      values   = [var.app_name]
+    }
+    condition {
+      test     = "Null"
+      variable = "aws:ResourceTag/Application"
+      values   = ["true"]
+    }
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = ["Application", "Environment", "ManagedBy"]
+    }
+  }
+
+  statement {
+    sid       = "CloudFrontTagOwned"
+    effect    = "Allow"
+    actions   = ["cloudfront:TagResource"]
+    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Application"
+      values   = [var.app_name]
+    }
+    condition {
+      test     = "ForAllValues:StringNotEquals"
+      variable = "aws:TagKeys"
+      values   = ["Application"]
+    }
+  }
+
+  statement {
+    sid    = "CloudFrontDistributionChangeTagged"
+    effect = "Allow"
+    actions = [
+      "cloudfront:UpdateDistribution",
+      "cloudfront:DeleteDistribution",
+      "cloudfront:CreateInvalidation",
+      "cloudfront:UntagResource",
+    ]
+    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Application"
+      values   = [var.app_name]
+    }
+  }
+
+  # Functions are the one CloudFront resource whose ARN has a name, so these are scoped by name.
+  statement {
+    sid    = "CloudFrontFunctionManagement"
+    effect = "Allow"
+    actions = [
+      "cloudfront:CreateFunction",
+      "cloudfront:UpdateFunction",
+      "cloudfront:DeleteFunction",
+      "cloudfront:PublishFunction",
+      "cloudfront:DescribeFunction",
+      "cloudfront:GetFunction",
+      "cloudfront:TestFunction",
+    ]
+    resources = ["arn:aws:cloudfront::${local.account_id}:function/${var.app_name}-*"]
+  }
+
+  # KNOWN LIMIT: cache policy, response headers policy and origin access control ARNs carry generated IDs and cannot be tagged,
+  # so these actions cannot be scoped to this app's. The deploy role can therefore change another app's policies in the account.
+  # They only shape caching and headers; nothing here can read data or open a bucket. FOLLOW-UP: once the first apply has created
+  # this app's policies and access control, narrow Update and Delete to those IDs (Create stays, since it names nothing yet).
+  statement {
+    sid    = "CloudFrontSupportingResources"
+    effect = "Allow"
+    actions = [
+      "cloudfront:CreateCachePolicy",
+      "cloudfront:UpdateCachePolicy",
+      "cloudfront:DeleteCachePolicy",
+      "cloudfront:CreateResponseHeadersPolicy",
+      "cloudfront:UpdateResponseHeadersPolicy",
+      "cloudfront:DeleteResponseHeadersPolicy",
+      "cloudfront:CreateOriginAccessControl",
+      "cloudfront:UpdateOriginAccessControl",
+      "cloudfront:DeleteOriginAccessControl",
+    ]
+    resources = [
+      "arn:aws:cloudfront::${local.account_id}:cache-policy/*",
+      "arn:aws:cloudfront::${local.account_id}:response-headers-policy/*",
+      "arn:aws:cloudfront::${local.account_id}:origin-access-control/*",
+    ]
+  }
+
+  # Reads the provider makes while planning. List calls cannot name a resource.
+  statement {
+    sid    = "CloudFrontRead"
+    effect = "Allow"
+    actions = [
+      "cloudfront:GetDistribution",
+      "cloudfront:GetDistributionConfig",
+      "cloudfront:GetInvalidation",
+      "cloudfront:ListInvalidations",
+      "cloudfront:GetCachePolicy",
+      "cloudfront:GetCachePolicyConfig",
+      "cloudfront:GetResponseHeadersPolicy",
+      "cloudfront:GetResponseHeadersPolicyConfig",
+      "cloudfront:GetOriginAccessControl",
+      "cloudfront:GetOriginAccessControlConfig",
+      "cloudfront:ListTagsForResource",
+      "cloudfront:ListDistributions",
+      "cloudfront:ListCachePolicies",
+      "cloudfront:ListResponseHeadersPolicies",
+      "cloudfront:ListOriginAccessControls",
+      "cloudfront:ListFunctions",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "github_actions_frontdoor_policy" {
+  name        = "${var.app_name}-github-actions-frontdoor-policy"
+  description = "Lets GitHub Actions deploy the ${var.app_name} CloudFront front door"
+  policy      = data.aws_iam_policy_document.github_frontdoor_policy_document.json
+
+  tags = {
+    Environment = var.environment
+    ManagedBy   = "terraform"
+    Application = var.app_name
+  }
+}
+
+resource "aws_iam_role_policy_attachment" "github_actions_frontdoor_policy_attach" {
+  role       = aws_iam_role.github_actions_role.name
+  policy_arn = aws_iam_policy.github_actions_frontdoor_policy.arn
 }
 
 # ============================================================================

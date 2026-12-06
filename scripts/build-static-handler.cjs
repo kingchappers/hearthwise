@@ -16,10 +16,21 @@ execSync(
 
 // Lambda loads build/client/index.js, so the compiled single file replaces it.
 fs.copyFileSync(path.join(tmpDir, 'handler.js'), target);
+// The package is "type": "module", so a .js file is read as an ES module; the copy as .cjs is read as the CommonJS it is.
+fs.copyFileSync(path.join(tmpDir, 'handler.js'), path.join(tmpDir, 'handler.cjs'));
+const { buildCsp } = require(path.join(tmpDir, 'handler.cjs'));
 fs.rmSync(tmpDir, { recursive: true, force: true });
 
 const auth0Domain = (process.env.VITE_AUTH0_DOMAIN || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
 fs.writeFileSync(path.join(root, 'build/client/csp.json'), JSON.stringify({ auth0Domain }) + '\n');
+
+// The CloudFront front door sends this policy as a header (infra/cdn.tf reads the file). It is built here, from the page that was
+// just built, by the same function the container uses. It sits beside build/client, not inside it, so it is never uploaded.
+// The value becomes an HTTP header, so it has no newline.
+fs.writeFileSync(
+  path.join(root, 'build/csp-report-only.txt'),
+  buildCsp(fs.readFileSync(path.join(root, 'build/client/index.html'), 'utf8'), auth0Domain || undefined),
+);
 
 // One frontend build serves both deployments, so the login mode and Auth0 values are read at runtime from /config.json.
 const runtimeConfig = {

@@ -10,11 +10,15 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+// The front door's distribution is the site's address in front of the app, and its bucket holds the app: replacing either takes the
+// site down until the DNS record and the upload are done again. (Its certificate is covered by aws_acm_certificate.)
 export const PROTECTED_TYPES = [
   'aws_dynamodb_table',
   'aws_acm_certificate',
   'aws_apigatewayv2_domain_name',
   'aws_apigatewayv2_api_mapping',
+  'aws_cloudfront_distribution',
+  'aws_s3_bucket',
 ];
 
 export function checkPlan(plan, env) {

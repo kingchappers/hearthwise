@@ -70,18 +70,23 @@ resource "aws_lambda_function" "api" {
   source_code_hash = data.archive_file.api_lambda_zip.output_base64sha256
 
   environment {
-    variables = {
-      NODE_ENV        = "production"
-      AUTH0_DOMAIN    = var.auth0_domain
-      AUTH0_AUDIENCE  = var.auth0_audience
-      DYNAMODB_TABLE  = aws_dynamodb_table.hearthwise_data.name
-      ALERT_TOPIC_ARN = aws_sns_topic.alerts.arn
+    variables = merge(
+      {
+        NODE_ENV        = "production"
+        AUTH0_DOMAIN    = var.auth0_domain
+        AUTH0_AUDIENCE  = var.auth0_audience
+        DYNAMODB_TABLE  = aws_dynamodb_table.hearthwise_data.name
+        ALERT_TOPIC_ARN = aws_sns_topic.alerts.arn
 
-      VAPID_PUBLIC_KEY            = var.vapid_public_key
-      VAPID_SUBJECT               = var.vapid_subject
-      VAPID_PRIVATE_KEY_PARAMETER = local.vapid_private_key_parameter
-      CALENDAR_KEY_PARAMETER      = local.calendar_key_parameter
-    }
+        VAPID_PUBLIC_KEY            = var.vapid_public_key
+        VAPID_SUBJECT               = var.vapid_subject
+        VAPID_PRIVATE_KEY_PARAMETER = local.vapid_private_key_parameter
+        CALENDAR_KEY_PARAMETER      = local.calendar_key_parameter
+      },
+      # Behind CloudFront the Host the Lambda sees is API Gateway's own, so an invite link built from it would name the gateway.
+      # With the app's address set, links name that instead (src/api/households.ts, linkOrigin).
+      var.app_domain != "" ? { APP_ORIGIN = "https://${var.app_domain}" } : {},
+    )
   }
 
   logging_config {
