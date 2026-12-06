@@ -8,7 +8,7 @@ const rootFiles = readdirSync(INFRA).filter(name => name.endsWith('.tf'));
 
 // The block of a `statement { ... }` whose sid matches, so a rule is checked on the statement it belongs to.
 function statement(source: string, sid: string): string {
-  const start = source.indexOf(`sid       = "${sid}"`) >= 0 ? source.indexOf(`sid       = "${sid}"`) : source.indexOf(`sid    = "${sid}"`);
+  const start = source.search(new RegExp(`sid\\s*=\\s*"${sid}"`));
   if (start < 0) throw new Error(`no statement with sid ${sid}`);
   const open = source.lastIndexOf('statement {', start);
   const next = source.indexOf('\n  statement {', start);
@@ -355,17 +355,18 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
   });
 
   it('cannot adopt another app\'s distribution or certificate by tagging it', () => {
-    for (const sid of ['CloudFrontDistributionCreateTagged', 'AcmRequestTaggedUsEast1']) {
+    for (const sid of ['CloudFrontDistributionCreateTagged', 'AcmRequestTagged']) {
       const create = statement(setup, sid);
       expect(create).not.toContain('cloudfront:TagResource');
       expect(create).not.toContain('acm:AddTagsToCertificate');
     }
+    expect(deployPolicy).not.toContain('acm:AddTagsToCertificate');
     const cloudfront = statement(setup, 'CloudFrontTagOwned');
     expect(cloudfront).toContain('cloudfront:TagResource');
     expect(cloudfront).toContain('aws:ResourceTag/Application');
     expect(cloudfront).toContain('ForAllValues:StringNotEquals');
     expect(cloudfront).toContain('aws:TagKeys');
-    const acm = statement(setup, 'AcmTagOwnedUsEast1');
+    const acm = statement(setup, 'AcmTagOwned');
     expect(acm).toContain('acm:AddTagsToCertificate');
     expect(acm).toContain('aws:ResourceTag/Application');
     expect(acm).toContain('ForAllValues:StringNotEquals');
@@ -384,13 +385,24 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
     expect(setup).toContain('KNOWN LIMIT: cache policy, response headers policy and origin access control ARNs carry generated IDs');
   });
 
-  it('extends the certificate and topic permissions to us-east-1, where CloudFront needs them', () => {
-    for (const sid of ['AcmReadUsEast1', 'AcmRequestTaggedUsEast1', 'AcmChangeTaggedUsEast1', 'SnsTopicManagementUsEast1']) {
-      expect(statement(setup, sid)).toContain('arn:aws:');
-      expect(statement(setup, sid)).toContain(':us-east-1:');
+  it('covers certificates in both regions, since CloudFront needs its certificate in us-east-1', () => {
+    for (const sid of ['AcmRead', 'AcmRequestTagged', 'AcmTagOwned', 'AcmChangeTagged']) {
+      const acm = statement(setup, sid);
+      expect(acm).toContain('arn:aws:acm:${var.aws_region}:');
+      expect(acm).toContain('arn:aws:acm:us-east-1:');
     }
-    expect(statement(setup, 'AcmRequestTaggedUsEast1')).toContain('aws:RequestTag/Application');
-    expect(statement(setup, 'AcmChangeTaggedUsEast1')).toContain('aws:ResourceTag/Application');
+    expect(statement(setup, 'AcmRequestTagged')).toContain('aws:RequestTag/Application');
+    expect(statement(setup, 'AcmChangeTagged')).toContain('aws:ResourceTag/Application');
+  });
+
+  it('keeps every certificate statement in the second policy, with none left in the first', () => {
+    for (const sid of ['AcmRead', 'AcmRequestTagged', 'AcmTagOwned', 'AcmChangeTagged']) {
+      expect(deployPolicy).not.toContain(`"${sid}"`);
+    }
+  });
+
+  it('manages topics in us-east-1 for the CloudFront alarm, named after the app', () => {
+    expect(statement(setup, 'SnsTopicManagementUsEast1')).toContain(':us-east-1:');
     expect(statement(setup, 'SnsTopicManagementUsEast1')).toContain('${var.app_name}-*');
   });
 

@@ -456,56 +456,13 @@ data "aws_iam_policy_document" "github_iam_policy_document" {
     resources = ["*"]
   }
 
-  # ACM certificates for the optional custom domain. Certificate ARNs carry generated IDs, so they cannot be scoped by name:
-  # reading is allowed on every certificate (the provider must read what it manages), but anything that creates or changes
-  # one needs the Application tag set to this app's name (infra/lambda.tf tags its certificate that way).
-  statement {
-    sid    = "AcmRead"
-    effect = "Allow"
-    actions = [
-      "acm:DescribeCertificate",
-      "acm:GetCertificate",
-      "acm:ListTagsForCertificate",
-    ]
-    resources = ["arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*"]
-  }
-
+  # ACM: listing cannot name a resource. Reading, requesting, tagging and deleting certificates are in the front door policy below
+  # (this policy is at the 6,144 character limit), in both regions.
   statement {
     sid       = "AcmList"
     effect    = "Allow"
     actions   = ["acm:ListCertificates"]
     resources = ["*"]
-  }
-
-  statement {
-    sid    = "AcmRequestTagged"
-    effect = "Allow"
-    actions = [
-      "acm:RequestCertificate",
-      "acm:AddTagsToCertificate",
-    ]
-    resources = ["arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestTag/Application"
-      values   = [var.app_name]
-    }
-  }
-
-  statement {
-    sid    = "AcmChangeTagged"
-    effect = "Allow"
-    actions = [
-      "acm:DeleteCertificate",
-      "acm:RemoveTagsFromCertificate",
-      "acm:UpdateCertificateOptions",
-    ]
-    resources = ["arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "aws:ResourceTag/Application"
-      values   = [var.app_name]
-    }
   }
 }
 
@@ -534,24 +491,32 @@ resource "aws_iam_role_policy_attachment" "github_actions_role_policy_attach" {
 # ============================================================================
 
 data "aws_iam_policy_document" "github_frontdoor_policy_document" {
-  # CloudFront only accepts a certificate from us-east-1, so the certificate rules of the first policy are repeated for that
-  # region: read any, create or change only one tagged Application = <app_name>.
+  # ACM certificates, in the app's region (the API Gateway custom domain) and in us-east-1 (CloudFront only accepts a certificate
+  # from there). Certificate ARNs carry generated IDs, so they cannot be scoped by name: reading is allowed on every certificate
+  # (the provider must read what it manages), but anything that creates or changes one needs the Application tag set to this
+  # app's name.
   statement {
-    sid    = "AcmReadUsEast1"
+    sid    = "AcmRead"
     effect = "Allow"
     actions = [
       "acm:DescribeCertificate",
       "acm:GetCertificate",
       "acm:ListTagsForCertificate",
     ]
-    resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
   }
 
   statement {
-    sid       = "AcmRequestTaggedUsEast1"
-    effect    = "Allow"
-    actions   = ["acm:RequestCertificate"]
-    resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
+    sid     = "AcmRequestTagged"
+    effect  = "Allow"
+    actions = ["acm:RequestCertificate"]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
     condition {
       test     = "StringEquals"
       variable = "aws:RequestTag/Application"
@@ -560,13 +525,17 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   }
 
   # Adding tags to an existing certificate needs the app's tag already, and cannot change that tag. AddTagsToCertificate is kept
-  # out of the request statement above for the same reason as cloudfront:TagResource: it would let the role claim another
-  # app's certificate. The eu-west-2 statements in the first policy still carry the older form (see docs/DECISIONS.md).
+  # out of the request statement above for the same reason as cloudfront:TagResource: with only a request-tag condition, the role
+  # could tag another app's certificate "Application = <app_name>" and then own it. If RequestCertificate turns out to need
+  # AddTagsToCertificate while creating, the apply that makes a certificate fails and nothing is changed.
   statement {
-    sid       = "AcmTagOwnedUsEast1"
-    effect    = "Allow"
-    actions   = ["acm:AddTagsToCertificate"]
-    resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
+    sid     = "AcmTagOwned"
+    effect  = "Allow"
+    actions = ["acm:AddTagsToCertificate"]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
     condition {
       test     = "StringEquals"
       variable = "aws:ResourceTag/Application"
@@ -580,14 +549,17 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   }
 
   statement {
-    sid    = "AcmChangeTaggedUsEast1"
+    sid    = "AcmChangeTagged"
     effect = "Allow"
     actions = [
       "acm:DeleteCertificate",
       "acm:RemoveTagsFromCertificate",
       "acm:UpdateCertificateOptions",
     ]
-    resources = ["arn:aws:acm:us-east-1:${local.account_id}:certificate/*"]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
+      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
+    ]
     condition {
       test     = "StringEquals"
       variable = "aws:ResourceTag/Application"
