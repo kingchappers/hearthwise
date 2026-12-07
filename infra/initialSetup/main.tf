@@ -524,42 +524,9 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
     }
   }
 
-  # Adding tags to an existing certificate needs the app's tag already, and cannot change that tag. AddTagsToCertificate is kept
-  # out of the request statement above for the same reason as cloudfront:TagResource: with only a request-tag condition, the role
-  # could tag another app's certificate "Application = <app_name>" and then own it. If RequestCertificate turns out to need
-  # AddTagsToCertificate while creating, the apply that makes a certificate fails and nothing is changed.
-  # RequestCertificate with tags needs acm:AddTagsToCertificate as well. It is allowed only where the resource tag is already this
-  # app's (see below), and only with this app's tag keys. The tag value is also pinned by AcmRequestTagged.
-  # FOLLOW-UP: once the certificate in us-east-1 exists and is tagged, this statement can go; renewals and edits do not need it.
-  statement {
-    sid     = "AcmTagNew"
-    effect  = "Allow"
-    actions = ["acm:AddTagsToCertificate"]
-    resources = [
-      "arn:aws:acm:${var.aws_region}:${local.account_id}:certificate/*",
-      "arn:aws:acm:us-east-1:${local.account_id}:certificate/*",
-    ]
-    # Tested against ACM with a temporary role: while a certificate is being created, ACM treats the tags it is about to apply as the
-    # resource's tags, so "no Application tag yet" (Null) is refused. Requiring the resource tag to be this app's passes at creation
-    # and is refused on an existing certificate that has no such tag, so an untagged certificate cannot be claimed.
-    condition {
-      test     = "StringEquals"
-      variable = "aws:ResourceTag/Application"
-      values   = [var.app_name]
-    }
-    # ACM does supply the request tag (tested with the same temporary role), so the value being written is pinned as well.
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestTag/Application"
-      values   = [var.app_name]
-    }
-    condition {
-      test     = "ForAllValues:StringEquals"
-      variable = "aws:TagKeys"
-      values   = ["Application", "Environment", "ManagedBy"]
-    }
-  }
-
+  # Tagging an existing certificate needs the app's tag already and cannot change that tag. There is no statement that tags a new
+  # certificate: creating one with tags needs acm:AddTagsToCertificate under the strict form, which the first deploy needed and was
+  # removed afterwards. To request a new certificate (for example after an app_domain change), add it back for that one apply.
   statement {
     sid     = "AcmTagOwned"
     effect  = "Allow"
@@ -709,34 +676,9 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
   # Tagging an existing distribution is allowed only when it already carries this app's tag, and never to change that tag.
   # cloudfront:TagResource must not sit in the create statement above: with only a request-tag condition, the role could tag
   # another app's distribution "Application = <app_name>" and then own it through the resource-tag statement below.
-  # If CreateDistributionWithTags turns out to need TagResource while creating, the first apply fails and nothing changes.
-  # Creating a distribution with tags needs cloudfront:TagResource as well. Tested with a temporary role: while a distribution is
-  # being created, CloudFront treats the tags it is about to apply as the resource's tags, so "no Application tag yet" (Null) is
-  # refused. Requiring the resource tag and the request tag to be this app's passes at creation and is refused on an existing
-  # distribution that has no such tag, so nothing untagged can be claimed. Only this app's tag keys can be written.
-  # FOLLOW-UP: once the first apply has created and tagged the distribution, this statement can go; nothing after that needs it.
-  statement {
-    sid       = "CloudFrontTagNew"
-    effect    = "Allow"
-    actions   = ["cloudfront:TagResource"]
-    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "aws:ResourceTag/Application"
-      values   = [var.app_name]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestTag/Application"
-      values   = [var.app_name]
-    }
-    condition {
-      test     = "ForAllValues:StringEquals"
-      variable = "aws:TagKeys"
-      values   = ["Application", "Environment", "ManagedBy"]
-    }
-  }
-
+  # There is no statement that tags a new distribution: creating one with tags needs cloudfront:TagResource under the strict form
+  # (resource tag and request tag both this app's, only this app's tag keys), which the first deploy needed and was removed
+  # afterwards. To create a replacement distribution, add it back for that one apply.
   statement {
     sid       = "CloudFrontTagOwned"
     effect    = "Allow"
@@ -787,28 +729,40 @@ data "aws_iam_policy_document" "github_frontdoor_policy_document" {
     resources = ["arn:aws:cloudfront::${local.account_id}:function/${var.app_name}-*"]
   }
 
-  # KNOWN LIMIT: cache policy, response headers policy and origin access control ARNs carry generated IDs and cannot be tagged,
-  # so these actions cannot be scoped to this app's. The deploy role can therefore change another app's policies in the account.
-  # They only shape caching and headers; nothing here can read data or open a bucket. FOLLOW-UP: once the first apply has created
-  # this app's policies and access control, narrow Update and Delete to those IDs (Create stays, since it names nothing yet).
+  # KNOWN LIMIT: cache policy, response headers policy and origin access control ARNs carry generated IDs and cannot be tagged, so
+  # Create cannot be scoped to this app's: the role can still create more of them. They only shape caching and headers; nothing here
+  # can read data or open a bucket. Update and Delete are limited to the IDs the first deploy created (2026-12-06), so another app's
+  # cannot be changed. If one of these is ever replaced (a new ID), add the new ID here by hand before the next deploy.
   statement {
-    sid    = "CloudFrontSupportingResources"
+    sid    = "CloudFrontSupportingResourcesCreate"
     effect = "Allow"
     actions = [
       "cloudfront:CreateCachePolicy",
-      "cloudfront:UpdateCachePolicy",
-      "cloudfront:DeleteCachePolicy",
       "cloudfront:CreateResponseHeadersPolicy",
-      "cloudfront:UpdateResponseHeadersPolicy",
-      "cloudfront:DeleteResponseHeadersPolicy",
       "cloudfront:CreateOriginAccessControl",
-      "cloudfront:UpdateOriginAccessControl",
-      "cloudfront:DeleteOriginAccessControl",
     ]
     resources = [
       "arn:aws:cloudfront::${local.account_id}:cache-policy/*",
       "arn:aws:cloudfront::${local.account_id}:response-headers-policy/*",
       "arn:aws:cloudfront::${local.account_id}:origin-access-control/*",
+    ]
+  }
+
+  statement {
+    sid    = "CloudFrontSupportingResourcesChange"
+    effect = "Allow"
+    actions = [
+      "cloudfront:UpdateCachePolicy",
+      "cloudfront:DeleteCachePolicy",
+      "cloudfront:UpdateResponseHeadersPolicy",
+      "cloudfront:DeleteResponseHeadersPolicy",
+      "cloudfront:UpdateOriginAccessControl",
+      "cloudfront:DeleteOriginAccessControl",
+    ]
+    resources = [
+      "arn:aws:cloudfront::${local.account_id}:cache-policy/6ff6bc8a-58cf-4a0f-adcf-715a7afd0b7f",
+      "arn:aws:cloudfront::${local.account_id}:response-headers-policy/dcf9dcb5-a902-4bbc-851c-57399302a36d",
+      "arn:aws:cloudfront::${local.account_id}:origin-access-control/EJVBOEJY3HKIO",
     ]
   }
 
