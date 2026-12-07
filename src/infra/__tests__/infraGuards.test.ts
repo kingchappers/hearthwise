@@ -542,27 +542,33 @@ describe('the CloudFront front door permissions (infra/initialSetup)', () => {
     expect(acm).toContain('ForAllValues:StringNotEquals');
   });
 
-  // Creating with tags needs the tagging action as well (CreateDistributionWithTags needs cloudfront:TagResource, and
-  // RequestCertificate needs acm:AddTagsToCertificate). So tagging is allowed on a resource that has no Application tag yet, and
-  // only with this app's keys. A resource another app has tagged can never be claimed. There is deliberately NO aws:RequestTag
-  // condition: the first deploy showed ACM does not supply request-tag context to the tagging check it runs inside
-  // RequestCertificate, so a StringEquals on it never matches and the create is refused. The tag itself is still pinned by the
-  // create statements (AcmRequestTagged, CloudFrontDistributionCreateTagged), which do carry the request-tag condition.
-  it.each([
-    ['CloudFrontTagNew', 'cloudfront:TagResource'],
-    ['AcmTagNew', 'acm:AddTagsToCertificate'],
-  ])('lets %s tag a resource only while it has no Application tag, and only with this app\'s keys', (sid, action) => {
-    const tagNew = statement(setup, sid);
-    expect(tagNew).toContain(action);
-    // Tested against both services with temporary roles (2026-12-06): while a resource is being created the tags about to be applied
-    // count as the resource's tags, so a Null condition on aws:ResourceTag is always refused. Requiring the resource tag to equal this
-    // app's passes at creation and is refused on an existing resource that has no tag, so nothing untagged can be claimed. Both
-    // services also supply the request tag, so the value being written is pinned too.
-    expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:ResourceTag\/Application"\s+values\s+= \[var.app_name\]/);
-    expect(tagNew).toMatch(/test\s+= "StringEquals"\s+variable\s+= "aws:RequestTag\/Application"\s+values\s+= \[var.app_name\]/);
-    expect(tagNew).not.toContain('"Null"');
-    // Only the keys this app sets, so the grant cannot write anything else onto a resource.
-    expect(tagNew).toMatch(/test\s+= "ForAllValues:StringEquals"\s+variable\s+= "aws:TagKeys"\s+values\s+= \["Application", "Environment", "ManagedBy"\]/);
+  // The first deploy needed statements that tag a resource as it is created (CloudFrontTagNew, AcmTagNew). They were removed once the
+  // distribution and certificate existed, because they are the only grant that can write the Application tag. A new certificate or
+  // distribution needs one added back for that apply; docs/DECISIONS.md says so.
+  it.each(['CloudFrontTagNew', 'AcmTagNew'])('has no %s statement once the resources exist', (sid) => {
+    expect(setup).not.toContain(`"${sid}"`);
+  });
+
+  it('never lets the deploy role write the Application tag on an existing resource', () => {
+    for (const sid of ['CloudFrontTagOwned', 'AcmTagOwned']) {
+      expect(statement(setup, sid)).toContain('ForAllValues:StringNotEquals');
+    }
+  });
+
+  it('limits Update and Delete of the cache policy, headers policy and access control to the ones that were created', () => {
+    const create = statement(setup, 'CloudFrontSupportingResourcesCreate');
+    expect(create).toContain('cloudfront:CreateCachePolicy');
+    expect(create).not.toMatch(/cloudfront:(Update|Delete)/);
+    const change = statement(setup, 'CloudFrontSupportingResourcesChange');
+    for (const action of ['UpdateCachePolicy', 'DeleteCachePolicy', 'UpdateResponseHeadersPolicy', 'DeleteResponseHeadersPolicy',
+      'UpdateOriginAccessControl', 'DeleteOriginAccessControl']) {
+      expect(change).toContain(`cloudfront:${action}`);
+    }
+    expect(change).not.toContain('/*"');
+    expect(change).toContain('cache-policy/6ff6bc8a-58cf-4a0f-adcf-715a7afd0b7f');
+    expect(change).toContain('response-headers-policy/dcf9dcb5-a902-4bbc-851c-57399302a36d');
+    expect(change).toContain('origin-access-control/EJVBOEJY3HKIO');
+    expect(setup).not.toContain('"CloudFrontSupportingResources"');
   });
 
   it('changes, invalidates and deletes only distributions that carry the app tag', () => {
